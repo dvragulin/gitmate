@@ -1,8 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".media/GitMate-F-terminal-dark.png">
-    <img src=".media/GitMate-F-terminal-light.png" alt="Логотип GitMate" width="700">
-  </picture>
+  <a href=".media/GitMate-F-terminal-light.png#gh-light-mode-only"><img src=".media/GitMate-F-terminal-light.png" alt="Логотип GitMate" width="700"></a>
+  <a href=".media/GitMate-F-terminal-dark.png#gh-dark-mode-only"><img src=".media/GitMate-F-terminal-dark.png" alt="Логотип GitMate" width="700"></a>
 </p>
 
 [English](README.md) · **Русский**
