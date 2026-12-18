@@ -3,7 +3,7 @@
 **English** · [Русский](README.ru.md)
 
 <p align="center">
-  <img src=".media/GitMate-F-O-terminal-light.png" alt="GitMate logo" width="480">
+  <img src=".media/GitMate-F-terminal-light.png" alt="GitMate logo" width="480">
 </p>
 
 A TUI for discovering, cloning, organizing and synchronizing Git repositories across GitLab and GitHub.
