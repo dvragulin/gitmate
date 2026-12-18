@@ -1,10 +1,8 @@
-# Gitmate
-
-**English** · [Русский](README.ru.md)
-
 <p align="center">
   <img src=".media/GitMate-F-terminal-light.png" alt="GitMate logo" width="700">
 </p>
+
+**English** · [Русский](README.ru.md)
 
 A TUI for discovering, cloning, organizing and synchronizing Git repositories across GitLab and GitHub.
 
