@@ -3,7 +3,7 @@
 [English](README.md) · **Русский**
 
 <p align="center">
-  <img src=".media/GitMate-F-terminal-light.png" alt="Логотип GitMate" width="480">
+  <img src=".media/GitMate-F-terminal-light.png" alt="Логотип GitMate" width="700">
 </p>
 
 Терминальный интерфейс для поиска, клонирования, организации и синхронизации Git-репозиториев в GitLab и GitHub.
