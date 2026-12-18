@@ -1,0 +1,56 @@
+# Gitmate
+
+**English** · [Русский](README.ru.md)
+
+<p align="center">
+  <img src=".media/GitMate-F-O-terminal-light.png" alt="GitMate logo" width="480">
+</p>
+
+A TUI for discovering, cloning, organizing and synchronizing Git repositories across GitLab and GitHub.
+
+[Get started](docs/en/getting-started.md) · [Keyboard shortcuts](docs/en/keyboard-shortcuts.md) · [Configuration](docs/en/configuration.md) · [MIT License](LICENSE)
+
+## What is Gitmate?
+
+Gitmate combines projects from multiple GitLab instances and GitHub accounts in a single catalog. The catalog lists each project’s source and shows the path, current branch and Git status of its local copy. Operations such as Clone, Fetch and Pull can run on one or more selected repositories.
+
+![Gitmate showing the Outdated tab and the Actions menu for two selected repositories](.media/GitMate-demo.png)
+
+The **Projects** tab shows the hierarchy on the server. The **Local** tab shows the directory structure on disk. In this example, the repository is assigned to the `work` category and the `acme/platform` prefix is omitted from its local path.
+
+```text
+Projects     gitlab/acme/platform/services/billing
+Local        ~/GIT/work/services/billing
+```
+
+Inspired by [Lazygit](https://github.com/jesseduffield/lazygit) and [K9s](https://github.com/derailed/k9s). ❤️
+
+## Quick start
+
+Gitmate requires Git, Make and Go 1.23 or later to build. Run the following commands from the repository root.
+
+```sh
+make build
+./bin/gitmate init
+```
+
+1. Open `config.yaml` in the directory listed by `init`. Configure a [GitLab or GitHub source](docs/en/getting-started.md) and export the environment variable specified in `token_env`.
+2. Run `./bin/gitmate check-config` to validate the configuration, then start Gitmate with `./bin/gitmate`.
+3. Press `r` to refresh the catalog. At startup, Gitmate displays cached data. The first automatic refresh runs after 15 minutes by default.
+4. Press `/`, enter a project name and press `Enter`. Select the repository with `Space`, press `c` and verify the destination before confirming the clone.
+
+On the main screen, `?` opens the keyboard reference, `:` opens the command list and `q` exits Gitmate. To change the interface language, open `:settings`, select **Language** and save with `Ctrl+S`.
+
+## Documentation
+
+| Guide | Contents |
+| --- | --- |
+| [Getting started](docs/en/getting-started.md) | Build requirements, source setup and the first clone |
+| [Keyboard shortcuts](docs/en/keyboard-shortcuts.md) | Panel navigation, selection and the Actions menu |
+| [Workspace](docs/en/workspace.md) | Categories, path previews, moves and local deletion |
+| [Search and commands](docs/en/search.md) | Query syntax, filters and command reference |
+| [Synchronization](docs/en/synchronization.md) | Discovery, Fetch, Pull, branch tracking and status indicators |
+| [Configuration](docs/en/configuration.md) | Sources, schedules, external tools and local files |
+| [Appearance](docs/en/appearance.md) | Themes, colors, columns and keyboard shortcuts |
+| [Troubleshooting](docs/en/troubleshooting.md) | Missing projects, authentication errors and interrupted operations |
+| [Development](docs/en/development.md) | Architecture, tests and build checks |

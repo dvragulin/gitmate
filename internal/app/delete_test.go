@@ -1,0 +1,194 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"gitmate/internal/config"
+	"gitmate/internal/domain"
+	"gitmate/internal/workspace"
+)
+
+func deletionFixture(t *testing.T) (*App, domain.Assignment, string) {
+	t.Helper()
+	return checkoutFixture(t, "https://example.test/team/repo.git")
+}
+
+func checkoutFixture(t *testing.T, origin string) (*App, domain.Assignment, string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	paths, err := config.ResolvePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Defaults()
+	cfg.Workspace.Root = filepath.Join(root, "ws")
+	cfg.Workspace.Categories = []string{"home"}
+	a := domain.Assignment{Key: domain.Key{Instance: "demo", ProjectID: 1}, Category: "home", RelativePath: "team/repo", Managed: true, Origin: origin}
+	unlock, err := paths.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = config.WriteYAML(paths.Config, cfg)
+	if err == nil {
+		err = config.WriteYAML(paths.Assignments, map[string]any{"version": 1, "assignments": []domain.Assignment{a}})
+	}
+	unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := workspace.AssignmentPath(cfg.Workspace.Root, a)
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, path, "init", "--initial-branch=main")
+	commit(t, path, "file", "before")
+	runGit(t, path, "remote", "add", "origin", a.Origin)
+	core, err := Open(context.Background(), paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	if err := core.refreshNow(context.Background(), a.Key); err != nil {
+		t.Fatal(err)
+	}
+	return core, a, path
+}
+
+func TestDeleteLocalCheckout(t *testing.T) {
+	core, a, path := deletionFixture(t)
+	outside := path + "-sibling"
+	if err := os.WriteFile(outside, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(path, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"file": "modified", "new": "untracked", ".gitignore": "ignored\n", "ignored": "secret"} {
+		if err := os.WriteFile(filepath.Join(path, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plans, err := core.PlanDelete(context.Background(), []domain.Key{a.Key, a.Key})
+	if err != nil || len(plans) != 1 || plans[0].Path != path || plans[0].Status.Changed != 1 || plans[0].Status.Untracked != 3 {
+		t.Fatalf("review: %+v %v", plans, err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "ignored")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.DeleteCheckouts(plans); err != nil {
+		t.Fatal(err)
+	}
+	s := wait(t, core, func(s Snapshot) bool { return completed(s, "delete", domain.Success, a.Key) })
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("folder still exists: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(outside) {
+		t.Fatalf("unexpected remaining files: %v %v", entries, err)
+	}
+	row := projectRow(s, a.Key)
+	catalog, err := core.store.Catalog(context.Background())
+	if err != nil || len(catalog.Repos) != 0 {
+		t.Fatal("cached repository remained", err)
+	}
+	if row.Assignment != nil || row.Repo.Present || row.LocalPath != "" || len(s.Rows) != 0 {
+		t.Fatalf("after deletion: %+v", row)
+	}
+}
+
+func TestDeleteRejectsChanges(t *testing.T) {
+	for _, test := range []string{"changed status", "replacement", "nested repository", "wrong origin"} {
+		t.Run(test, func(t *testing.T) {
+			core, a, path := deletionFixture(t)
+			plans, err := core.PlanDelete(context.Background(), []domain.Key{a.Key})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch test {
+			case "changed status":
+				if err := os.WriteFile(filepath.Join(path, "new"), []byte("keep"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "replacement":
+				if err := os.Rename(path, path+"-old"); err != nil {
+					t.Fatal(err)
+				}
+				runGit(t, filepath.Dir(path), "clone", path+"-old", path)
+				runGit(t, path, "remote", "set-url", "origin", a.Origin)
+			case "nested repository":
+				runGit(t, path, "init", "nested")
+				plans, err = core.PlanDelete(context.Background(), []domain.Key{a.Key})
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "wrong origin":
+				runGit(t, path, "remote", "set-url", "origin", "https://example.test/other.git")
+				if _, err := core.PlanDelete(context.Background(), []domain.Key{a.Key}); err == nil {
+					t.Fatal("accepted wrong origin")
+				}
+			}
+			if err := core.DeleteCheckouts(plans); err != nil {
+				t.Fatal(err)
+			}
+			wait(t, core, func(s Snapshot) bool { return completed(s, "delete", domain.Failed, a.Key) })
+			if _, err := os.Stat(filepath.Join(path, "file")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestForgetMissingCheckout(t *testing.T) {
+	for _, reappears := range []bool{false, true} {
+		t.Run(map[bool]string{true: "folder reappears", false: "remove records"}[reappears], func(t *testing.T) {
+			core, a, path := deletionFixture(t)
+			ctx := context.Background()
+			if err := os.Rename(path, path+"-saved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := core.refreshNow(ctx, a.Key); err != nil {
+				t.Fatal(err)
+			}
+			plans, err := core.PlanDelete(ctx, []domain.Key{a.Key})
+			if err != nil || !plans[0].Missing() {
+				t.Fatal(plans, err)
+			}
+			status := domain.Success
+			if reappears {
+				if err := os.Rename(path+"-saved", path); err != nil {
+					t.Fatal(err)
+				}
+				status = domain.Failed
+			}
+			if err := core.DeleteCheckouts(plans); err != nil {
+				t.Fatal(err)
+			}
+			wait(t, core, func(s Snapshot) bool { return completed(s, "forget", status, a.Key) })
+			_, assigned := core.workspace.Get(a.Key)
+			if assigned != reappears {
+				t.Fatal("unexpected assignment", assigned)
+			}
+			if reappears {
+				if _, err := os.Stat(filepath.Join(path, "file")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := os.Stat(filepath.Join(path+"-saved", "file")); err != nil {
+					t.Fatal(err)
+				}
+				catalog, err := core.store.Catalog(ctx)
+				if err != nil || len(catalog.Repos) != 0 {
+					t.Fatal(catalog.Repos, err)
+				}
+			}
+		})
+	}
+}

@@ -1,0 +1,2 @@
+/* Let the terminal's footer background show through the SVG canvas. */
+svg > rect { display: none; }

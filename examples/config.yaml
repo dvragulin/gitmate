@@ -1,0 +1,11 @@
+version: 1
+ui:
+  # Place themes/forest.yaml next to this config under themes/.
+  skin: forest
+  defaultTree: true
+  highlightTreePath: true
+  tabs: [projects, local, remote, hidden, outdated, issues]
+  theme:
+    cursorBg: "#334e48"
+    selectedFg: "#b9f4d0"
+    errorFg: "#ff8080"

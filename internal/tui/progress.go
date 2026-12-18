@@ -1,0 +1,305 @@
+package tui
+
+import (
+	"strings"
+	"time"
+
+	"gitmate/internal/domain"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Preserve the identity of the last manual operation across catalog refreshes
+// and cursor movement, including jobs that finish between two snapshots.
+type gitRequest struct {
+	kind, pending string
+	target        string
+	count         int
+	submitted     bool
+	key           domain.Key
+	generation    int
+	after         int64
+	existing      int64
+	at            time.Time
+}
+
+type submittedMsg struct {
+	clearKeys  []domain.Key
+	generation int
+	err        error
+}
+
+func (m *model) submitGit(kind string, keys []domain.Key) tea.Cmd {
+	core := m.core
+	return m.submitOperation(kind, keys, func() error {
+		switch kind {
+		case "pull":
+			return core.Pull(keys)
+		case "fetch":
+			return core.Fetch(keys, true)
+		case "clone":
+			return core.Clone(keys)
+		}
+		return nil
+	})
+}
+
+func (m *model) submitOperation(kind string, keys []domain.Key, submit func() error) tea.Cmd {
+	if len(keys) == 0 {
+		return nil
+	}
+	req := gitRequest{kind: kind, key: keys[0], generation: m.request.generation + 1, at: time.Now()}
+	for _, op := range m.snapshot.Operations {
+		req.after = max(req.after, op.ID)
+		if op.Key == req.key && op.Kind == kind && activeJob(op) {
+			req.existing = op.ID
+		}
+	}
+	target := m.operationTarget(domain.Operation{Key: req.key})
+	if len(keys) > 1 {
+		target = m.trf("%d projects", len(keys))
+	}
+	req.target, req.count = target, len(keys)
+	req.pending = m.tr("Submitting") + " " + m.tr(operationName(kind)) + " · " + target
+	m.request = req
+	m.progressTab, m.progressID = recentJobs, 0
+	m.panelOffset = 0
+	m.notice = ""
+	selected := m.keys()
+	return func() tea.Msg {
+		return submittedMsg{generation: req.generation, clearKeys: selected, err: submit()}
+	}
+}
+
+func (m *model) clearSubmitted(keys []domain.Key) {
+	if len(keys) == 0 {
+		return
+	}
+	for _, k := range keys {
+		delete(m.selected, k)
+	}
+	m.visual = nil
+	m.mouseAnchor = ""
+	m.selectionChanged()
+}
+
+func activeJob(op domain.Operation) bool {
+	return op.Status == domain.Pending || op.Status == domain.Running
+}
+
+func operationName(kind string) string {
+	switch kind {
+	case "default", "switch":
+		return "Switch"
+	case "upstream":
+		return "Set upstream"
+	case "clean":
+		return "Clean merged"
+	}
+	if kind == "rename-category" {
+		return "Move"
+	}
+	if kind == "assign" {
+		return "Assignment"
+	}
+	if kind == "" {
+		return "Operation"
+	}
+	return strings.ToUpper(kind[:1]) + kind[1:]
+}
+
+func (m model) primaryOperation() domain.Operation {
+	var running, queued, last, manual domain.Operation
+	for _, op := range m.snapshot.Operations {
+		if op.Kind == "discovery" {
+			continue
+		}
+		if op.Kind == m.request.kind && op.Key == m.request.key && (op.ID > m.request.after || op.ID == m.request.existing) && op.ID > manual.ID {
+			manual = op
+		}
+		switch op.Status {
+		case domain.Running:
+			if running.ID == 0 {
+				running = op
+			}
+		case domain.Pending:
+			if queued.ID == 0 {
+				queued = op
+			}
+		default:
+			if last.ID == 0 || op.Finished.After(last.Finished) {
+				last = op
+			}
+		}
+	}
+	if manual.ID != 0 && (activeJob(manual) || time.Since(manual.Finished) < 12*time.Second || time.Since(m.request.at) < 12*time.Second) {
+		return manual
+	}
+	if running.ID != 0 {
+		return running
+	}
+	if queued.ID != 0 {
+		return queued
+	}
+	return last
+}
+
+func (m model) progressLabel(op domain.Operation, width int) string {
+	state := titleCase(string(op.Status))
+	prefix := "· "
+	switch op.Status {
+	case domain.Pending:
+		state = "Queued"
+	case domain.Running:
+		prefix = m.spinner() + " "
+		if !op.Started.IsZero() {
+			state = max(0, time.Since(op.Started).Truncate(time.Second)).String()
+		}
+	case domain.Success:
+		prefix = "✓ "
+	case domain.Failed, domain.Interrupted:
+		prefix = "! "
+	}
+	target := m.operationTarget(op)
+	if i := strings.LastIndexByte(target, '/'); i >= 0 && m.row(op.Key) != nil {
+		target = target[i+1:]
+	}
+	name := prefix + m.tr(operationName(op.Kind)) + " "
+	suffix := " · " + m.tr(state)
+	return name + clipped(clean(target), width-ansi.StringWidth(name+suffix)) + suffix
+}
+
+func (m model) progressDetail(op domain.Operation) string {
+	if op.Error != "" {
+		return "! " + op.Error
+	}
+	if activeJob(op) {
+		return progressBar(op.Progress)
+	}
+	if op.Status != domain.Success {
+		return ""
+	}
+	if op.Kind != "fetch" && op.Kind != "pull" {
+		return ""
+	}
+	r := m.row(op.Key)
+	if r == nil {
+		return ""
+	}
+	if r.Repo.StatusError != "" {
+		return "! " + r.Repo.StatusError
+	}
+	if !r.Repo.Present {
+		return ""
+	}
+	git := r.Repo.Git
+	if git.Upstream == "" {
+		return m.tr("No upstream configured")
+	}
+	if git.Behind > 0 {
+		if git.Ahead > 0 {
+			return m.trf("↑%d ↓%d · Branches diverged", git.Ahead, git.Behind)
+		}
+		if len(m.selected) == 1 && m.selected[op.Key] {
+			return m.trf("↓%d behind · p to pull", git.Behind)
+		}
+		if current := m.current().row; current != nil && current.Key == r.Key && len(m.selected) == 0 {
+			return m.trf("↓%d behind · Space then p to pull", git.Behind)
+		}
+		return m.trf("↓%d behind %s", git.Behind, git.Upstream)
+	}
+	if git.Ahead > 0 {
+		return m.trf("↑%d ahead of %s", git.Ahead, git.Upstream)
+	}
+	return git.Branch + m.tr(" up to date")
+}
+
+func (m model) progressLines(width, budget int) []string {
+	// One operation per row. Long details belong to the queue and notices.
+	w := max(1, width-4)
+	stateWidth := min(12, max(9, w/4))
+	operationWidth := min(14, max(9, w/4))
+	projectWidth := max(1, w-stateWidth-operationWidth-2)
+	p := m.settings.palette
+	row := func(state, operation, project string, style lipgloss.Style) string {
+		return style.Render(" "+pad(state, stateWidth)) + p.body.Bold(true).Render(" "+pad(operation, operationWidth)) + p.body.Render(" "+pad(project, projectWidth))
+	}
+	var lines []string
+	if budget > 1 {
+		lines = append(lines, p.dashboardLabel.Bold(true).Render(" "+pad(m.tr("State"), stateWidth)+" "+pad(m.tr("Operation"), operationWidth)+" "+pad(m.tr("Project"), projectWidth)))
+	}
+	ops, cursor := m.progressRows()
+	add := func(op domain.Operation, selected bool) {
+		state := titleCase(string(op.Status))
+		if op.Status == domain.Pending {
+			state = "Queued"
+		}
+		state = m.tr(state)
+		if op.Status == domain.Running {
+			state = m.spinner() + " " + state
+			if _, pct, ok := strings.Cut(op.Progress, ": "); ok && strings.HasSuffix(pct, "%") && strings.Trim(pct, "0123456789%") == "" {
+				state = m.spinner() + " " + pct
+			}
+		}
+		target := m.operationTarget(op)
+		if r := m.row(op.Key); r != nil {
+			target = r.NamespacePath
+		}
+		if target == "" {
+			target = "—"
+		}
+		style := p.body
+		switch op.Status {
+		case domain.Running:
+			style = p.running
+		case domain.Pending:
+			style = p.behind
+		case domain.Success:
+			style = p.highlight
+		case domain.Cancelled:
+			style = p.archived
+		case domain.Failed, domain.Interrupted:
+			style = p.failure
+		}
+		line := row(state, m.tr(operationName(op.Kind)), compactProjectPath(clean(target), projectWidth), style)
+		if selected {
+			line = p.cursor.Render(pad("›"+strings.TrimPrefix(ansi.Strip(line), " "), width-2))
+		}
+		lines = append(lines, line)
+	}
+	if budget <= len(lines) {
+		return lines
+	}
+	// Pin active rows when browsing history, keeping one slot for the cursor.
+	room := budget - len(lines)
+	pinned := 0
+	for pinned < len(ops) && activeJob(ops[pinned]) && pinned < room {
+		if m.focus == 4 && cursor >= room && pinned == room-1 {
+			break
+		}
+		add(ops[pinned], m.focus == 4 && pinned == cursor)
+		pinned++
+	}
+	room -= pinned
+	if m.request.pending != "" && m.progressTab != failedJobs && room > 0 && (m.focus != 4 || cursor < pinned || room > 1 || len(ops) == 0) {
+		target := m.request.target
+		if r := m.row(m.request.key); r != nil && m.request.count == 1 {
+			target = r.NamespacePath
+		}
+		lines = append(lines, row(m.tr("Submitting"), m.tr(operationName(m.request.kind)), compactProjectPath(clean(target), projectWidth), p.running))
+		room--
+	}
+	if len(ops) == 0 && room > 0 && (m.request.pending == "" || m.progressTab == failedJobs) {
+		lines = append(lines, p.menu.Render(" "+m.tr("No operations yet")))
+	}
+	start := pinned
+	if m.focus == 4 {
+		start = max(start, cursor-room+1)
+	}
+	for i := start; i < min(start+room, len(ops)); i++ {
+		add(ops[i], m.focus == 4 && i == cursor)
+	}
+	return lines
+}

@@ -1,0 +1,105 @@
+version: 1
+
+workspace:
+  root: ~/GIT
+  categories:
+    - projects_backend
+    - projects_platform
+
+gitlab:
+  instances:
+    - name: gitlab-primary
+      url: https://gitlab-primary.example.com
+      token_env: GITMATE_GITLAB_PRIMARY_TOKEN
+      clone_protocol: ssh
+    - name: gitlab-secondary
+      url: https://gitlab-secondary.example.com
+      token_env: GITMATE_GITLAB_SECONDARY_TOKEN
+      clone_protocol: ssh
+
+# Optional GitHub sources. The default URL is https://api.github.com.
+# github:
+#   instances:
+#     - name: github
+#       token_env: GITMATE_GITHUB_TOKEN
+#       clone_protocol: ssh
+
+workers:
+  api: 8
+  clone: 3
+  fetch: 4
+
+sync:
+  discovery:
+    enabled: true
+    interval: 15m
+    on_startup: false
+  fetch:
+    enabled: true
+    interval: 1h
+    on_startup: true
+  status:
+    enabled: true
+    interval: 30s
+
+tools:
+  lazygit:
+    command: lazygit
+    args: ["-p", "{path}"]
+  editor:
+    command: open
+    args: ["-a", "Visual Studio Code", "{path}"]  # macOS. On Linux use code with ["{path}"].
+  terminal:
+    command: open
+    args: ["-a", "Terminal", "{path}"]  # Replace Terminal with iTerm or use :settings
+  file_manager:
+    command: open
+    args: ["{path}"]
+  browser:
+    command: open
+    args: ["{url}"]
+  clipboard:
+    command: pbcopy
+    args: []
+
+logging:
+  level: info
+  max_size_mb: 10
+  max_backups: 3
+
+ui:
+  language: en  # en or ru
+  skin: auto  # auto, default, catppuccin-mocha, dracula, gruvbox-dark, nord, tokyo-night or a local theme
+  tabs: [projects, local, remote, hidden, outdated, issues]
+  icons: nerd  # nerd, unicode or "off"
+  highlightTreePath: true
+  treeGuides: true
+  compactFolders: true
+  defaultTree: true
+  scrollOffset: 3
+  liveSearch: true
+  confirmFetch: false
+  showDashboard: true
+  squareBorders: false
+  # Optional color overrides for the active skin.
+  # theme:
+  #   foreground: "#e0eceb"
+  #   background: "#262626"
+  #   accent: "#79bd86"
+  #   muted: "#9cb2b6"
+  #   cursorBg: "#47475d"
+  #   cursorFg: "#e0eceb"
+  #   projectFocusFg: "#8de09a"
+  #   selectedBg: "#39394a"
+  #   selectedFg: "#b6dcba"
+  #   shortcutsFg: "#797abd"
+  #   archivedFg: "#888888"
+  #   dirtyFg: "#ef9e43"
+  #   behindFg: "#dfc354"
+  #   runningFg: "#60cce4"
+  #   errorFg: "#e06060"
+  #   matchFg: "#ffd785"
+  enableMouse: true
+  reactive: true
+  sidebarWidth: 32
+  refreshRate: 1s

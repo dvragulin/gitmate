@@ -1,0 +1,42 @@
+# Synchronization and branch tracking
+
+[Gitmate](../../README.md) · **English** · [Русский](../ru/synchronization.md)
+
+## Background task schedule
+
+| Task | Default schedule | What changes |
+| --- | --- | --- |
+| Discovery | Every 15 minutes, off at startup | Refreshes the server catalog from the GitLab and GitHub APIs |
+| Local scan | At startup | Checks assigned paths and identifies local copies |
+| Status | Every 30 seconds | Checks the current branch, working tree and distance from the known upstream |
+| Fetch | Due repositories at startup, then hourly per repository | Updates remote-tracking refs from `origin` |
+
+**[2] Status** displays discovery progress for each source. The startup scan counts **assigned paths checked / total assigned paths**. These include hidden projects and paths that may no longer exist. **Local** counts visible, verified checkouts. The two totals can differ.
+
+Press `r` in **[1]** to run discovery now. A failed request leaves the previous catalog available. `Stale` means the source data is old or the latest refresh failed. `Unavailable` means a project was absent from a successful refresh. Verify access to the project on the server.
+
+## Git indicators and branch updates
+
+The indicator `↓34` means that the current branch is 34 commits behind its upstream. Fetch updates remote-tracking references without moving the local branch, so the count may remain unchanged.
+
+The indicator `↑2` means that the local branch is two commits ahead. Both arrows together indicate diverged histories. `●3` means three changed files and `?2` means two untracked files. `*` indicates local changes when counts are unavailable.
+
+1. Select the repositories with `Space` and press `F` to fetch. In **[4] Progress**, active operations appear first. Press `Enter` on an operation to see its result.
+2. Open `:outdated`. Check the branches, select your targets again and press `p`. Review the plan before confirming Pull.
+3. Pull uses fast-forward only. If the histories have diverged, inspect both sides and resolve them in Git. For a combined Fetch and fast-forward Pull, use `a s`.
+
+## Branch actions
+
+Select local copies first. Press `a` to open Actions, then choose a key.
+
+| Key | Action |
+| --- | --- |
+| `u` | Fix **No upstream**. For one repository, choose the remote branch. Batch mode looks for the same branch name on `origin` |
+| `m` | Return to each project's default branch. Check the proposed name, which may be `main`, `master` or another branch. Review Fetch, upstream and Pull options |
+| `b` | Switch branches. Use `[` and `]` for local and remote choices and `/` to filter |
+| `P` | Prune stale remote-tracking refs for `origin` |
+| `D` | Review merged local branches for cleanup |
+
+Save local changes before switching branches. Gitmate does not automatically stash changes or push commits.
+
+[Change the schedule](configuration.md) · [Troubleshooting](troubleshooting.md)
