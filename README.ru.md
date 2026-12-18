@@ -1,5 +1,8 @@
 <p align="center">
-  <img src=".media/GitMate-F-terminal-light.png" alt="Логотип GitMate" width="700">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".media/GitMate-F-terminal-dark.png">
+    <img src=".media/GitMate-F-terminal-light.png" alt="Логотип GitMate" width="700">
+  </picture>
 </p>
 
 [English](README.md) · **Русский**
