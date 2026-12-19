@@ -212,6 +212,9 @@ func (m *model) reviewBranches(d *dialog) {
 			}
 		}
 		reason := batchReason(d.gitAction, r)
+		if reason == "" && b.options.Fetch && r.SourceOffline {
+			reason = fetchPausedReason
+		}
 		var action git.BranchAction
 		if reason == "" {
 			switch {
@@ -308,7 +311,7 @@ func (m *model) submitBranches(d *dialog) tea.Cmd {
 	m.dialog = nil
 	for _, job := range jobs {
 		r := m.row(job.Key)
-		if !m.selected[job.Key] || batchReason(d.gitAction, r) != "" || r.LocalPath != job.Path {
+		if !m.selected[job.Key] || batchReason(d.gitAction, r) != "" || (job.Action.Fetch && r.SourceOffline) || r.LocalPath != job.Path {
 			m.notify(m.tr("Targets changed. Review again."), true)
 			return nil
 		}

@@ -162,7 +162,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cached := wait(t, core, func(s Snapshot) bool { return instanceStatus(s, "first") == "OFFLINE" })
-	if row := projectRow(cached, key); row.NamespacePath != "team/repo" || !row.Available || !row.Stale ||
+	if row := projectRow(cached, key); row.NamespacePath != "team/repo" || !row.Available || !row.Stale || !row.SourceOffline ||
 		!projectRow(cached, domain.Key{Instance: "first", ProjectID: 2}).Available {
 		t.Fatalf("partial discovery altered cached metadata: %+v", cached.Rows)
 	}
@@ -197,9 +197,18 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	}
 	commit(t, source, "two", "remote update")
 	runGit(t, source, "push")
+	if err := core.Fetch([]domain.Key{key}, true); !errors.Is(err, errFetchPaused) {
+		t.Fatalf("manual fetch while offline: %v", err)
+	}
+	if err := core.RunBranches([]BranchJob{{Key: key, Action: git.BranchAction{Kind: "sync"}}}); !errors.Is(err, errFetchPaused) {
+		t.Fatalf("sync while offline: %v", err)
+	}
+	if err := core.Discover(true); err != nil {
+		t.Fatal(err)
+	}
 	wait(t, core, func(s Snapshot) bool {
-		r := projectRow(s, key).Repo
-		return r.Git.Behind == 1 && !r.LastFetch.IsZero()
+		row := projectRow(s, key)
+		return !row.SourceOffline && row.Repo.Git.Behind == 1 && !row.Repo.LastFetch.IsZero()
 	})
 	if _, err := os.Stat(filepath.Join(path, "two")); !os.IsNotExist(err) {
 		t.Fatalf("periodic fetch modified working files: %v", err)

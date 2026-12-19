@@ -6,9 +6,9 @@ import (
 )
 
 type selectionStats struct {
-	dirty, behind, archived, hidden int
-	sources, categories             map[string]int
-	ready                           map[string]int
+	dirty, behind, archived, hidden, offline int
+	sources, categories                      map[string]int
+	ready                                    map[string]int
 }
 
 func (m *model) updateSelectionStats() {
@@ -24,6 +24,9 @@ func (m *model) updateSelectionStats() {
 		}
 		if r.Repo.Present {
 			m.localSelected++
+			if r.SourceOffline {
+				s.offline++
+			}
 			if r.Repo.Git.Upstream == "" && !r.Repo.Git.Detached {
 				s.ready["upstream"]++
 			}
@@ -45,7 +48,7 @@ func (m *model) updateSelectionStats() {
 		}
 		s.sources[k.Instance]++
 		s.categories[r.Category()]++
-		for _, kind := range []string{"fetch", "pull", "clone"} {
+		for _, kind := range []string{"fetch", "sync", "pull", "clone"} {
 			if batchReason(kind, r) == "" {
 				s.ready[kind]++
 			}

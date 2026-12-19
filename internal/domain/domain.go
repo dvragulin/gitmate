@@ -83,11 +83,11 @@ type InstanceState struct {
 
 type Row struct {
 	Project
-	Assignment      *Assignment
-	Repo            Repository
-	LocalPath       string
+	Assignment                     *Assignment
+	Repo                           Repository
+	LocalPath                      string
 	Stale, Checking, SourceOffline bool
-	Operation       *Operation
+	Operation                      *Operation
 }
 
 func (r Row) Flags() []string {

@@ -38,7 +38,7 @@ func (m model) repositoryActions() []actionItem {
 		if local > 0 {
 			add("F", "Fetch", m.stats.ready["fetch"])
 			add("p", "Pull", pull)
-			add("s", "Sync", local)
+			add("s", "Sync", m.stats.ready["sync"])
 			add("P", "Prune origin", local)
 			group("Branches")
 			add("m", "Switch to default branch", local)
@@ -312,8 +312,16 @@ func (m model) actionOverlay(screen []string) {
 		title = m.tr("Actions") + " / " + d.filter + "▏"
 	}
 	reason := ""
-	if len(d.actions) > 0 && d.actions[d.cursor].count == 0 {
-		reason = " " + m.tr("No eligible repositories") + " "
+	if len(d.actions) > 0 {
+		item := d.actions[d.cursor]
+		if (item.key == "F" || item.key == "s") && m.stats.offline > 0 {
+			reason = m.trf("Fetch paused · %d offline", m.stats.offline)
+		} else if item.count == 0 {
+			reason = m.tr("No eligible repositories")
+		}
+		if reason != "" {
+			reason = " " + reason + " "
+		}
 	}
 	box := renderPanel(p.highlight.Render(" "+title+" "), p.menu.Render(reason), rows, w, h, p.promptCommandBorder, p.body)
 	m.scrollbar(box, 1, h-2, len(d.actions), start)

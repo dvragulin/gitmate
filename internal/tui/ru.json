@@ -1,4 +1,7 @@
 {
+  "Fetch paused": "Fetch приостановлен",
+  "Fetch paused · %d offline": "Fetch приостановлен · недоступно %d",
+  "Connection error · r to retry Discovery": "Ошибка подключения · r для повтора Discovery",
   "Not synced": "Нет данных",
   "Editor exited": "Редактор закрыт",
   "Danger zone": "Удаление данных",

@@ -886,6 +886,10 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			m.notify(m.tr("No local checkouts selected"), false)
 			break
 		}
+		if m.row(keys[0]).SourceOffline {
+			m.notify(m.tr(fetchPausedReason), false)
+			return nil
+		}
 		if m.selectedOutside > 0 || m.settings.ui.ConfirmFetch {
 			m.confirmProjects("fetch", keys)
 			return nil

@@ -27,7 +27,7 @@ type ScanProgress struct {
 type rowCache struct {
 	metadata, repositories, jobs, visibility uint64
 	assignments                              map[domain.Key]domain.Assignment
-	stale, offline map[string]bool
+	stale, offline                           map[string]bool
 	pending                                  int
 	groups                                   []domain.Group
 	rows                                     []domain.Row

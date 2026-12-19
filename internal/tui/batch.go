@@ -21,6 +21,8 @@ type batchReview struct {
 
 // Only the app and Git can validate the actual worktree. This review uses the
 // same snapshot as the catalog and is rechecked before submitting any work.
+const fetchPausedReason = "Connection error · r to retry Discovery"
+
 func batchReason(kind string, r *domain.Row) string {
 	if r == nil {
 		return "Project is no longer in the catalog"
@@ -45,6 +47,9 @@ func batchReason(kind string, r *domain.Row) string {
 	}
 	if !r.Repo.Present {
 		return "No local checkout"
+	}
+	if r.SourceOffline && (kind == "fetch" || kind == "sync") {
+		return fetchPausedReason
 	}
 	if kind == "pull" {
 		g := r.Repo.Git

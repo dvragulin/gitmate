@@ -15,6 +15,8 @@ During startup, `Checking` indicates that a path is awaiting verification. GitMa
 
 GitMate saves the last successful Discovery time for each source, including manual refreshes. With `sync.discovery.on_startup: false`, overdue sources refresh immediately in the background. Other sources wait out the remaining interval. A new source waits one full interval. After an API failure, GitMate waits one interval before retrying. Set `on_startup: true` to refresh all sources on each launch, or `enabled: false` for manual refreshes only.
 
+When a source reports **connection error**, GitMate pauses scheduled and manual Fetch, including the Fetch step of Sync. Other sources continue normally. Press `r` in the catalog to retry Discovery for all sources. After a successful refresh, due repositories resume on their existing schedule.
+
 **[2] Status** displays discovery progress for each source. The startup scan counts **assigned paths checked / total assigned paths**. These include hidden projects and paths that may no longer exist. **Local** counts visible, verified checkouts. The two totals can differ.
 
 Press `r` in **[1]** to run discovery now. A failed request leaves the previous catalog available. `Stale` means the source data is old or the latest refresh failed. `Unavailable` means a project was absent from a successful refresh. Verify access to the project on the server.

@@ -291,7 +291,9 @@ func (m model) sourceTable(instances []domain.InstanceState, active map[string]d
 		switch inst.Status {
 		case "ONLINE":
 			row.style = p.highlight.Bold(false)
-		case "OFFLINE", "NO TOKEN":
+		case "OFFLINE":
+			row.style, row.details = p.failure, m.tr("Fetch paused")
+		case "NO TOKEN":
 			row.style = p.failure
 		case "SYNCING":
 			row.style = p.running
