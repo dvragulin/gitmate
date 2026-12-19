@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gitmate/internal/config"
 	"gitmate/internal/domain"
@@ -51,5 +52,43 @@ func TestCatalogSeparatesProgressAndProjectChanges(t *testing.T) {
 	removed := read()
 	if len(removed.Repos) != 0 || removed.Projects[0].Available {
 		t.Fatal("stale checkout after deletion or discovery")
+	}
+}
+
+func TestDuePausesOnlyOfflineSourceUntilRecovery(t *testing.T) {
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "catalog.db"))
+	must(err)
+	defer s.Close()
+	sources := []config.Source{
+		{Instance: config.Instance{Name: "north", URL: "https://north.example.org"}},
+		{Instance: config.Instance{Name: "south", URL: "https://south.example.org"}},
+	}
+	must(s.Register(ctx, sources))
+	for _, src := range sources {
+		must(s.SaveRepo(ctx, domain.Repository{Key: domain.Key{Instance: src.Name, ProjectID: 1}, Present: true}))
+	}
+	for _, status := range []string{"OFFLINE", "SYNCING", "CACHED"} {
+		must(s.DiscoveryState(ctx, "north", status, ""))
+		if status == "OFFLINE" {
+			must(s.Register(ctx, sources))
+		}
+		due, err := s.Due(ctx, time.Now())
+		must(err)
+		if len(due) != 1 || due[0].Instance != "south" {
+			t.Fatalf("after %s, due = %v", status, due)
+		}
+	}
+	must(s.ApplyDiscovery(ctx, "north", nil, nil))
+	due, err := s.Due(ctx, time.Now())
+	must(err)
+	if len(due) != 2 {
+		t.Fatalf("after recovery, due = %v", due)
 	}
 }

@@ -412,3 +412,26 @@ func TestQuitShortcutOutsidePrompts(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchSkipsOfflineSources(t *testing.T) {
+	m := demoCatalog(3)
+	offline, online := m.snapshot.Rows[0].Key, m.snapshot.Rows[2].Key
+	m.row(offline).SourceOffline = true
+	m.selected[offline] = true
+	m.selectionChanged()
+	typeKey(m, "F")
+	if m.toast == nil || m.request.kind != "" || m.dialog != nil {
+		t.Fatal("expected a notification without a fetch request")
+	}
+	m.selected[online] = true
+	m.selectionChanged()
+	for _, kind := range []string{"fetch", "sync"} {
+		b := m.reviewBatch(kind, m.keys())
+		if len(b.ready) != 1 || b.ready[0] != online || len(b.conflicts) != 1 || !strings.Contains(b.conflicts[0], fetchPausedReason) || m.stats.ready[kind] != 1 {
+			t.Fatalf("%s review: %+v", kind, b)
+		}
+	}
+	if batchReason("default", m.row(offline)) != "" {
+		t.Fatal("local branch switch should still be available")
+	}
+}

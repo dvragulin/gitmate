@@ -200,7 +200,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if err := core.Fetch([]domain.Key{key}, true); !errors.Is(err, errFetchPaused) {
 		t.Fatalf("manual fetch while offline: %v", err)
 	}
-	if err := core.RunBranches([]BranchJob{{Key: key, Action: git.BranchAction{Kind: "sync"}}}); !errors.Is(err, errFetchPaused) {
+	if err := core.RunBranches([]BranchJob{{Key: key, Action: git.BranchAction{BranchOptions: git.BranchOptions{Kind: "sync"}}}}); !errors.Is(err, errFetchPaused) {
 		t.Fatalf("sync while offline: %v", err)
 	}
 	if err := core.Discover(true); err != nil {
@@ -375,6 +375,31 @@ func completed(s Snapshot, kind string, status domain.OpStatus, key domain.Key) 
 		}
 	}
 	return false
+}
+
+func TestQueuedFetchStopsWhenSourceGoesOffline(t *testing.T) {
+	core, a, _ := checkoutFixture(t, "http://127.0.0.1:1/team/repo.git")
+	ctx := context.Background()
+	if err := core.store.Register(ctx, []config.Source{{Instance: config.Instance{Name: a.Instance, URL: "https://example.test"}}}); err != nil {
+		t.Fatal(err)
+	}
+	release, err := core.scheduler.Hold(a.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := core.Fetch([]domain.Key{a.Key}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.store.DiscoveryState(ctx, a.Instance, "OFFLINE", "timeout"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	wait(t, core, func(s Snapshot) bool { return completed(s, "fetch", domain.Cancelled, a.Key) })
+	repo, err := core.store.Repo(ctx, a.Key)
+	if err != nil || !repo.LastFetchAttempt.IsZero() || repo.Failures != 0 {
+		t.Fatalf("queued fetch ran while offline: %+v %v", repo, err)
+	}
 }
 
 func TestFetchBackoff(t *testing.T) {
