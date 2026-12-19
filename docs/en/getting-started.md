@@ -2,18 +2,50 @@
 
 [GitMate](../../README.md) · **English** · [Русский](../ru/getting-started.md)
 
-## Build and initialize
+## Install with Homebrew
 
-The build requires Git, Make and Go 1.23 or later. For an existing checkout, run the last two commands from the repository root.
+The GitMate repository doubles as a Homebrew tap. Use its explicit URL because the repository is named `gitmate`. This installs the release binary for macOS or Linux on arm64 or amd64. No Go toolchain is required. Until [Casks](../../Casks) contains `gitmate.rb`, use the source build below.
+
+```sh
+brew tap dvragulin/gitmate https://github.com/dvragulin/gitmate.git
+brew install --cask dvragulin/gitmate/gitmate
+gitmate --version
+```
+
+To update GitMate after a new release, run
+
+```sh
+brew update
+brew upgrade --cask dvragulin/gitmate/gitmate
+```
+
+To remove the cask and disconnect this tap, run
+
+```sh
+brew uninstall --cask dvragulin/gitmate/gitmate
+brew untap dvragulin/gitmate
+```
+
+## Build from source
+
+Install Git, Make and Go 1.23 or later. If you have an existing checkout, run only the last two commands from its root.
 
 ```sh
 git clone https://github.com/dvragulin/gitmate.git
 cd gitmate
 make build
-./bin/gitmate init
+export PATH="$PWD/bin:$PATH"
 ```
 
-`init` prints the configuration directory. The default is `~/.config/gitmate`. If `XDG_CONFIG_HOME` is set, GitMate uses `$XDG_CONFIG_HOME/gitmate`. The compiled executable is `bin/gitmate`. To install it in your Go binary directory, run `go install ./cmd/gitmate`.
+The path change lasts for this terminal session. To install into your Go binary directory, run `go install ./cmd/gitmate`.
+
+## Initialize GitMate
+
+```sh
+gitmate init
+```
+
+`init` prints the configuration directory. The default is `~/.config/gitmate`. If `XDG_CONFIG_HOME` is set, GitMate uses `$XDG_CONFIG_HOME/gitmate`.
 
 ## Connect a source
 
@@ -46,8 +78,8 @@ Discovery uses the API tokens. Clone, Fetch and Pull use the system Git credenti
 ## Initial catalog refresh
 
 ```sh
-./bin/gitmate check-config
-./bin/gitmate
+gitmate check-config
+gitmate
 ```
 
 `check-config` checks the local configuration. Press `r` in the catalog to check API access and refresh the projects. Panel **[2]** shows each source. An empty catalog on a fresh install is expected until the first successful discovery.

@@ -81,7 +81,7 @@ func (m *model) recall(key string) {
 	m.input.CursorEnd()
 	m.suggestionCursor, m.suggestionMoved = 0, false
 	if m.settings.ui.LiveSearch {
-		m.preview()
+		_ = m.preview()
 	}
 }
 
@@ -163,7 +163,7 @@ func (m *model) liveSearch(cmd tea.Cmd) tea.Cmd {
 	query := strings.TrimSpace(input)
 	filter, err := m.parseFilter(query)
 	if err != nil || len(m.snapshot.Rows) < 1000 || query == "" || m.core == nil {
-		m.preview()
+		_ = m.preview()
 		return cmd
 	}
 	ctx, cancel := context.WithCancel(context.Background())

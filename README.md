@@ -26,17 +26,39 @@ Local        ~/GIT/work/services/billing
 
 Inspired by [Lazygit](https://github.com/jesseduffield/lazygit) and [K9s](https://github.com/derailed/k9s). ❤️
 
-## Quick start
+## Installation
 
-GitMate requires Git, Make and Go 1.23 or later to build. Run the following commands from the repository root.
+### Homebrew
+
+GitMate uses this repository as its tap. On macOS or Linux, add the tap once using the full Git URL. The cask is available after the first stable release. If [Casks](Casks) has no `gitmate.rb` yet, use the source build below.
 
 ```sh
+brew tap dvragulin/gitmate https://github.com/dvragulin/gitmate.git
+brew install --cask dvragulin/gitmate/gitmate
+gitmate --version
+```
+
+To upgrade an existing installation, run `brew update` followed by `brew upgrade --cask dvragulin/gitmate/gitmate`.
+
+### Build from source
+
+Install Git, Make and Go 1.23 or later. Run the following in a terminal. The last line adds the compiled binary to your current shell's path.
+
+```sh
+git clone https://github.com/dvragulin/gitmate.git
+cd gitmate
 make build
-./bin/gitmate init
+export PATH="$PWD/bin:$PATH"
+```
+
+## Quick start
+
+```sh
+gitmate init
 ```
 
 1. Open `config.yaml` in the directory listed by `init`. Configure a [GitLab or GitHub source](docs/en/getting-started.md) and export the environment variable specified in `token_env`.
-2. Run `./bin/gitmate check-config` to validate the configuration, then start GitMate with `./bin/gitmate`.
+2. Run `gitmate check-config` to validate the configuration, then start GitMate with `gitmate`.
 3. Press `r` to refresh the catalog. At startup, GitMate displays cached data. GitMate refreshes overdue sources in the background. New sources wait 15 minutes by default.
 4. Press `/`, enter a project name and press `Enter`. Select the repository with `Space`, press `c` and verify the destination before confirming the clone.
 
@@ -46,7 +68,7 @@ On the main screen, `?` opens the keyboard reference, `:` opens the command list
 
 | Guide | Contents |
 | --- | --- |
-| [Getting started](docs/en/getting-started.md) | Build requirements, source setup and the first clone |
+| [Getting started](docs/en/getting-started.md) | Installation, upgrades, source setup and the first clone |
 | [Keyboard shortcuts](docs/en/keyboard-shortcuts.md) | Panel navigation, selection and the Actions menu |
 | [Workspace](docs/en/workspace.md) | Categories, path previews, moves and local deletion |
 | [Search and commands](docs/en/search.md) | Query syntax, filters and command reference |

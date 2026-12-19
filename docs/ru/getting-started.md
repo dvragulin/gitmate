@@ -2,7 +2,31 @@
 
 [GitMate](../../README.ru.md) · [English](../en/getting-started.md) · **Русский**
 
-## Сборка и первый запуск
+## Установка через Homebrew
+
+Репозиторий GitMate служит tap для Homebrew. Укажите полный URL, поскольку репозиторий называется `gitmate`. Homebrew установит готовую программу для macOS или Linux на arm64 или amd64. Устанавливать Go не требуется. Пока в [Casks](../../Casks) нет `gitmate.rb`, используйте сборку из исходников ниже.
+
+```sh
+brew tap dvragulin/gitmate https://github.com/dvragulin/gitmate.git
+brew install --cask dvragulin/gitmate/gitmate
+gitmate --version
+```
+
+После выхода новой версии обновите GitMate следующими командами.
+
+```sh
+brew update
+brew upgrade --cask dvragulin/gitmate/gitmate
+```
+
+Чтобы удалить программу и отключить tap, выполните следующие команды.
+
+```sh
+brew uninstall --cask dvragulin/gitmate/gitmate
+brew untap dvragulin/gitmate
+```
+
+## Сборка из исходников
 
 Для сборки требуются Git, Make и Go 1.23 или новее. Если репозиторий уже клонирован, выполните две последние команды из его корневого каталога.
 
@@ -10,10 +34,18 @@
 git clone https://github.com/dvragulin/gitmate.git
 cd gitmate
 make build
-./bin/gitmate init
+export PATH="$PWD/bin:$PATH"
 ```
 
-Команда `init` выводит путь к каталогу настроек. По умолчанию это `~/.config/gitmate`. Если задана переменная `XDG_CONFIG_HOME`, GitMate использует `$XDG_CONFIG_HOME/gitmate`. Собранная программа находится в `bin/gitmate`. Установить её в каталог исполняемых файлов Go можно командой `go install ./cmd/gitmate`.
+Изменение `PATH` действует в текущем сеансе терминала. Для установки в каталог исполняемых файлов Go выполните `go install ./cmd/gitmate`.
+
+## Первый запуск
+
+```sh
+gitmate init
+```
+
+Команда `init` выводит путь к каталогу настроек. По умолчанию это `~/.config/gitmate`. Если задана переменная `XDG_CONFIG_HOME`, GitMate использует `$XDG_CONFIG_HOME/gitmate`.
 
 ## Подключение источника
 
@@ -46,8 +78,8 @@ github:
 ## Первая загрузка каталога
 
 ```sh
-./bin/gitmate check-config
-./bin/gitmate
+gitmate check-config
+gitmate
 ```
 
 `check-config` проверяет локальные настройки. Чтобы проверить доступ к API и получить проекты, нажмите `r` в каталоге. В панели **[2]** видно состояние каждого источника. До первой успешной загрузки каталог может быть пустым.

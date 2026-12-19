@@ -2,9 +2,9 @@
 
 [GitMate](../../README.md) · **English** · [Русский](../ru/configuration.md)
 
-Run `./bin/gitmate init` from the repository root to locate `config.yaml`. The default directory is `~/.config/gitmate`. Set `XDG_CONFIG_HOME` to an absolute path to use `$XDG_CONFIG_HOME/gitmate` instead. Use the same environment for every command.
+Run `gitmate init` to locate `config.yaml`. The default directory is `~/.config/gitmate`. Set `XDG_CONFIG_HOME` to an absolute path to use `$XDG_CONFIG_HOME/gitmate` instead. Use the same environment for every command.
 
-Start with the [minimal working file](getting-started.md) or the [full example](../../configs/config.example.yaml). Close GitMate before editing. Merge the sections below into your file, keeping each key unique. Run `./bin/gitmate check-config` and restart. This validates local settings only.
+Start with the [minimal working file](getting-started.md) or the [full example](../../configs/config.example.yaml). Close GitMate before editing. Merge the sections below into your file, keeping each key unique. Run `gitmate check-config` and restart. This validates local settings only.
 
 ## Sources and paths
 

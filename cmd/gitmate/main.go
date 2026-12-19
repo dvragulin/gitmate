@@ -70,8 +70,8 @@ func command() *cobra.Command {
 	root.AddCommand(&cobra.Command{
 		Use: "init", Short: "Initialize the application data directory", Args: cobra.NoArgs,
 		RunE: withApp(func(cmd *cobra.Command, _ *app.App, p config.Paths) error {
-			fmt.Fprintln(cmd.OutOrStdout(), p.Dir)
-			return nil
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), p.Dir)
+			return err
 		}),
 	})
 	root.AddCommand(&cobra.Command{
@@ -89,8 +89,8 @@ func command() *cobra.Command {
 			if _, err := config.Load(paths.Config); err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), paths.Config)
-			return nil
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), paths.Config)
+			return err
 		},
 	})
 	return root

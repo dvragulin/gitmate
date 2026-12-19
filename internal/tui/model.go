@@ -417,7 +417,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.seq == m.lookup.seq && m.mode == "filter" && m.input.Value() == msg.input {
 			if msg.version == m.snapshot.RowsVersion {
 				m.lookup.result = &msg
-				m.preview()
+				_ = m.preview()
 			} else {
 				return m, m.liveSearch(nil)
 			}
@@ -1228,7 +1228,7 @@ func (m *model) inputKey(msg tea.KeyMsg) tea.Cmd {
 	if (m.searchWindow() || m.mode == "filter") && m.pickSuggestion(msg.String()) {
 		if m.mode == "filter" && m.settings.ui.LiveSearch && msg.String() == "tab" {
 			m.historyAt = len(m.history)
-			m.preview()
+			_ = m.preview()
 		}
 		return nil
 	}

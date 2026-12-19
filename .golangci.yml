@@ -1,0 +1,15 @@
+version: "2"
+linters:
+  settings:
+    staticcheck:
+      checks: ["all", "-QF*", "-ST*"]
+  exclusions:
+    rules:
+      # Rollback after commit and closing read handles are best effort.
+      - linters: [errcheck]
+        source: '^\s*defer (tx\.Rollback|rows\.Close|resp\.Body\.Close|f\.Close|file\.Close|unix\.Close|os\.Remove)\('
+      - path: '_test\.go'
+        linters: [errcheck]
+        source: '^\s*(defer (core|s)\.Close\(|fmt\.Fprint(f)?\(w,)'
+issues:
+  max-same-issues: 0

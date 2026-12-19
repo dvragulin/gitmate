@@ -6,7 +6,7 @@
 
 1. Open `:projects`. Clear the selection and any search with `Esc`. Check `:hidden` and the archive toggle `H`.
 2. Press `r` in **[1]**. By default, a new source waits one interval before its first automatic refresh. Check `:instances` for the status of each configured source.
-3. Quit GitMate and run `./bin/gitmate check-config` from the repository root. Check that the token variable is exported in the shell that launches GitMate. For GitHub, check repository access and organization membership. See [Source configuration](configuration.md).
+3. Quit GitMate and run `gitmate check-config`. Check that the token variable is exported in the shell that launches GitMate. For GitHub, check repository access and organization membership. See [Source configuration](configuration.md).
 
 ## Clone or Fetch errors after successful discovery
 
@@ -36,4 +36,4 @@ Restart with the same configuration and workspace root. GitMate checks the journ
 
 If the configuration is locked, close the other GitMate process. The lock file can remain after a clean exit. Leave it in place.
 
-For a bug report, include `./bin/gitmate --version`, the steps to reproduce and the relevant sanitized error from `:logs` or `logs/gitmate.log`.
+For a bug report, include `gitmate --version`, the steps to reproduce and the relevant sanitized error from `:logs` or `logs/gitmate.log`.

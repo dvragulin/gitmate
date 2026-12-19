@@ -138,7 +138,7 @@ func (m model) overlays(lines []string) {
 		return
 	}
 	if m.searchWindow() || m.popup != nil {
-		w, h := min(m.width-2, 76), min(len(lines), 17)
+		var w, h int
 		right := ""
 		title := m.tr("Command")
 		var rows []string

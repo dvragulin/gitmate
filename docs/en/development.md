@@ -2,7 +2,7 @@
 
 [GitMate](../../README.md) · **English** · [Русский](../ru/development.md)
 
-Before publishing, run `bash scripts/check-publication.sh` with Python 3 and [Gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 installed. CI reports only the failing check. Run `python3 scripts/check-paths.py` locally for file and line numbers. These checks cover the current files. Review Git history and images separately. Use `gitmate demo` for screenshots.
+Run `bash scripts/check-publication.sh` with Python 3 and [Gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1. The checks cover the working tree and history reachable from HEAD. CI hides matching data. Use `python3 scripts/check-paths.py --history` locally for locations and blob IDs. Review images separately. Use `gitmate demo` for screenshots.
 
 ## Build and test
 
@@ -19,28 +19,24 @@ make check
 
 ## GitHub releases
 
-[CI and release](../../.github/workflows/ci.yml) runs on pull requests, pushes to `master` or `main`, and manual runs from the Actions tab. These runs test the code and upload the `gitmate` artifact for seven days. Snapshot builds use `0.0.0-dev.<commit>`. The Homebrew cask needs published release URLs, so use a binary archive to try a snapshot.
+[CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to `master` and `main`, and manual runs. The runner uses the Go version in [.go-version](../../.go-version). CI checks formatting, modules, lint, both UI languages, tests with the race detector, history and documentation. Pull requests check local links and anchors. Trusted pushes also check external links. Documentation-only changes skip Go and packaging jobs.
 
-To publish, push a new stable tag on the tested commit. Replace the example version with the intended release version.
+Full runs upload a seven-day snapshot artifact named `gitmate`. CI installs the generated cask on Linux from the built archives using a temporary local tap. The published cask points to GitHub Releases. Each platform binary has a separate SPDX JSON software bill of materials (SBOM).
+
+To publish a stable release, tag a commit already in `master`. Replace the example version.
 
 ```sh
 git tag -a v1.2.3 -m "GitMate 1.2.3"
 git push origin v1.2.3
 ```
 
-Only a tag push matching `vMAJOR.MINOR.PATCH` publishes a GitHub Release. The publish job uses the built-in `GITHUB_TOKEN` with `contents: write`. No personal token or external tap is required. [GoReleaser](../../.goreleaser.yaml) builds macOS and Linux archives for amd64 and arm64, Debian and Arch Linux packages, a Homebrew cask and a source archive. Verify downloads with `shasum -a 256 -c checksums.txt` in the directory containing all assets.
+[Release](../../.github/workflows/release.yml) validates the tag, runs CI again and publishes the verified artifact. Only the release publication and tap update jobs have write access. GitHub generates release notes from merged pull requests and [label categories](../../.github/release.yml). A retry can complete a draft owned by GitHub Actions. Published releases and manually created drafts are left unchanged. Download all assets into one directory and run `shasum -a 256 -c checksums.txt`.
 
-For Homebrew, download `gitmate.rb` from the release, create a local tap once and copy the cask into it.
+### Homebrew tap
 
-```sh
-brew tap-new --no-git local/gitmate
-casks="$(brew --repository local/gitmate)/Casks"
-mkdir -p "$casks"
-cp gitmate.rb "$casks/"
-brew install --cask local/gitmate/gitmate
-```
+GitMate is its own tap. See [installation and upgrades](getting-started.md). After the release is public, the [tap update job](../../.github/workflows/release.yml) checks out `master`, downloads the published `gitmate.rb` and `checksums.txt`, verifies the SHA-256 checksum and version, and commits only `Casks/gitmate.rb`. The first stable release creates the file. Snapshots never update the tap.
 
-For later releases, replace the cask and run `brew upgrade --cask local/gitmate/gitmate`. This workflow publishes files only to GitHub Releases. It does not update Homebrew’s public catalog, an APT repository or the AUR.
+The built-in `GITHUB_TOKEN` needs permission to push to `master`. If branch rules block the push, use a pull request to add the verified cask from the published release. A failed tap update leaves the GitHub release intact. Retry the failed job once the issue is resolved. An identical cask or an older release will not create a commit.
 
 ## Isolated test configuration
 

@@ -1,4 +1,5 @@
 """Scan the working tree for machine-specific paths and private hosts."""
+import itertools
 import re
 import subprocess
 import sys
@@ -12,9 +13,36 @@ RULES = {
     "credential": rb"""(?im)^\s*(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*['"]?[a-z0-9_+./=-]{6,}""",
 }
 
-def check():
+# Two immutable, pre-CI test blobs use a synthetic macOS home directory.
+# Always enforce every rule on the working tree and on new revisions.
+HISTORICAL_FIXTURES = {
+    "094a581b15fb26335268948bfb170a3b791beb20",
+    "3c69ab436cbb9a82fea71beb19a92b97ea873dba",
+}
+
+
+def history():
+    # Visit each distinct blob once. Never print historical content.
+    objects = subprocess.check_output(["git", "rev-list", "--objects", "--no-object-names", "HEAD"])
+    info = subprocess.check_output(["git", "cat-file", "--batch-check"], input=objects)
+    blobs = [line.split()[0] for line in info.splitlines() if line.split()[1] == b"blob"]
+    with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        for oid in blobs:
+            proc.stdin.write(oid + b"\n")
+            proc.stdin.flush()
+            size = int(proc.stdout.readline().split()[2])
+            data = proc.stdout.read(size)
+            if proc.stdout.read(1) != b"\n":
+                raise RuntimeError("truncated git object")
+            if b"\0" not in data:
+                yield oid.decode(), data
+        proc.stdin.close()
+        if proc.wait():
+            raise RuntimeError("git cat-file failed")
+
+
+def working_tree():
     files = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "-z"])
-    failures = 0
     for name in files.split(b"\0"):
         if not name:
             continue
@@ -24,7 +52,18 @@ def check():
         data = path.read_bytes()
         if b"\0" in data and path.suffix.lower() not in {".yaml", ".yml", ".md", ".go", ".txt", ".json"}:
             continue
+        yield path, data
+
+
+def check():
+    failures = 0
+    sources = [working_tree()]
+    if "--history" in sys.argv:
+        sources.append(history())
+    for path, data in itertools.chain.from_iterable(sources):
         for rule, pattern in RULES.items():
+            if rule == "personal path" and path in HISTORICAL_FIXTURES:
+                continue
             match = re.search(pattern, data, re.I)
             if match:
                 failures += 1
