@@ -37,7 +37,7 @@ func TestCatalogTabsRangeAndVim(t *testing.T) {
 	m := demoCatalog(100)
 	m.Update(tea.WindowSizeMsg{Width: 152, Height: 30})
 	screen := ansi.Strip(m.View())
-	for _, label := range []string{"Projects 100", "Local 50", "BRANCH", "State", "↑2 ↓3 *", "Dirty", "Remote"} {
+	for _, label := range []string{"Projects 100", "Local 50", "Branch", "State", "↑2 ↓3 *", "Dirty", "Remote"} {
 		if !strings.Contains(screen, label) {
 			t.Errorf("missing %s", label)
 		}

@@ -1,8 +1,10 @@
 # Appearance and shortcuts
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/appearance.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/appearance.md)
 
 Open `:settings`. Switch tabs with `[` and `]`, select a row with `↑` or `↓` and change it with `←` or `→`. Press `Ctrl+S` to save or `Esc` to discard the preview. Choose **General → Language** to switch between English and Russian. Command names and search filters stay the same.
+
+Under **Appearance**, turn off **Scrollbar** to hide the position indicator in panel borders (`ui.showScrollbar`). Under **General**, turn off **Folder sizes** to skip disk usage checks on focused folders (`ui.groupDiskUsage`). Both options default to enabled. The startup checkout scan runs independently.
 
 ## Themes
 

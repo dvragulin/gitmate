@@ -1,0 +1,102 @@
+name: CI and release
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check publication hygiene
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          PATH="$RUNNER_TEMP:$PATH" bash scripts/check-publication.sh
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Check and test
+        run: |
+          go mod verify
+          go vet ./...
+          go test -race ./...
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
+        with:
+          version: v2.20.6
+          install-only: true
+      - name: Package
+        run: |
+          goreleaser check
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            goreleaser release --clean --skip=publish
+            test "v$(jq -r .version dist/metadata.json)" = "$GITHUB_REF_NAME"
+          else
+            goreleaser release --clean --snapshot
+          fi
+
+      - name: Verify packages and collect release assets
+        shell: bash
+        run: |
+          version=$(jq -er .version dist/metadata.json)
+          mkdir assets
+          cp dist/gitmate_*.tar.gz dist/*.deb dist/*.pkg.tar.zst dist/checksums.txt assets/
+          cp dist/homebrew/Casks/gitmate.rb assets/
+          cd assets
+          sha256sum gitmate.rb >> checksums.txt
+          sha256sum --check checksums.txt
+          ruby -c gitmate.rb
+          tar -tzf "gitmate_${version}_source.tar.gz" "gitmate-${version}/go.mod"
+          for arch in amd64 arm64; do
+            for os in linux darwin; do
+              tar -tzf "gitmate_${version}_${os}_${arch}.tar.gz" gitmate
+            done
+            base="gitmate_${version}_linux_${arch}"
+            test "$(dpkg-deb -f "$base.deb" Architecture)" = "$arch"
+            tar --zstd -xOf "$base.pkg.tar.zst" .PKGINFO | grep -Fx 'pkgname = gitmate'
+          done
+          dpkg-deb -x "gitmate_${version}_linux_amd64.deb" "$RUNNER_TEMP/pkg"
+          test "$("$RUNNER_TEMP/pkg/usr/bin/gitmate" --version)" = "GitMate version $version"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: gitmate
+          path: assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: gitmate
+          path: assets
+      - name: Publish GitHub release
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check checksums.txt
+          gh release create "$GITHUB_REF_NAME" ./* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

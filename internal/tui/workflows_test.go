@@ -163,7 +163,8 @@ func TestProgressTabsAndRetry(t *testing.T) {
 	typeKey(m, "4")
 	typeKey(m, "[")
 	typeKey(m, "j")
-	if rows, i := m.progressRows(); len(rows) != 2 || rows[i].ID != 2 {
+	typeKey(m, "j")
+	if rows, i := m.progressRows(); len(rows) != 3 || rows[i].ID != 2 {
 		t.Fatal(rows, i)
 	}
 	pressKey(m, tea.KeyEnter)

@@ -31,7 +31,7 @@ func catalogHeader(m *model) string {
 func TestScanBarsBelowWorkspaceOnly(t *testing.T) {
 	m := scanningCatalog()
 	header := catalogHeader(m)
-	if strings.ContainsAny(header, "━╼╾") || strings.Contains(header, "30/60") || !strings.Contains(header, "Local 50 · Remote 50") {
+	if strings.ContainsAny(header, "━╼╾") || strings.Contains(header, "30/60") || !strings.Contains(header, "Local 50   Remote 50") {
 		t.Fatal(header)
 	}
 	status := func() string { return ansi.Strip(strings.Join(m.statusLines(72, 7), "\n")) }
@@ -170,7 +170,7 @@ func TestCatalogHeaderMouse(t *testing.T) {
 	if m.view != "remote" {
 		t.Fatal(m.view)
 	}
-	click(" · ", 1)
+	click("   ", 1)
 	if m.view != "remote" {
 		t.Fatal("divider switched tab")
 	}

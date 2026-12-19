@@ -18,11 +18,11 @@ import (
 func TestFilter(t *testing.T) {
 	r := domain.Row{
 		Project: domain.Project{Key: domain.Key{Instance: "Example", ProjectID: 1}, Name: "Gateway",
-			NamespacePath: "infra/istio/gateway", Description: "Edge ingress", Topics: []string{"Networks"}, Archived: true},
-		Assignment: &domain.Assignment{Category: "Projects_Infra"},
+			NamespacePath: "acme/mesh/gateway", Description: "Edge ingress", Topics: []string{"Networks"}, Archived: true},
+		Assignment: &domain.Assignment{Category: "Platform"},
 		Repo:       domain.Repository{Present: true, Git: domain.GitStatus{Dirty: true, Behind: 3}},
 	}
-	for _, input := range []string{"ISTIO instance:example category:projects_infra local:true archived:true status:dirty",
+	for _, input := range []string{"MESH instance:example category:platform local:true archived:true status:dirty",
 		"networks ingress status:outdated", "status:archived"} {
 		f, err := parseFilter(input)
 		if err != nil || !matches(r, f) {
@@ -94,7 +94,7 @@ func TestDashboardTabsAndContext(t *testing.T) {
 	m.setTree(false)
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
-	for _, part := range []string{"GitLab: 1 of 2 online", "API: 2 of 8 workers busy", "Discovery", "Clone", "Queued", "[4] Progress", "Project", "team/api", "List", "Tree"} {
+	for _, part := range []string{"online", "API: 2/8 busy", "Discovery", "Clone", "Queued", "[4] Progress", "Project", "team/api", "List", "Tree"} {
 		if !strings.Contains(strings.Join(lines, "\n"), part) {
 			t.Errorf("screen is missing %q", part)
 		}
@@ -205,12 +205,12 @@ func TestTabCompletesFilterAtCaret(t *testing.T) {
 
 func TestCatalogWidthAndLabeledDetails(t *testing.T) {
 	const project = "example-service"
-	const root = "/Users/example/GIT"
-	const path = root + "/projects_work/paas/sandbox/" + project
+	const root = "/workspace/GIT"
+	const path = root + "/platform/acme/services/" + project
 	row := domain.Row{
 		Project: domain.Project{Key: domain.Key{Instance: "work", ProjectID: 1}, Path: project,
-			NamespacePath: "deeply/nested/namespace/with-a-long-name/paas/sandbox/" + project, Available: true},
-		Assignment: &domain.Assignment{Category: "projects_work"},
+			NamespacePath: "deeply/nested/namespace/with-a-long-name/acme/services/" + project, Available: true},
+		Assignment: &domain.Assignment{Category: "platform"},
 		LocalPath:  path,
 		Repo:       domain.Repository{Present: true, Git: domain.GitStatus{Upstream: "origin/main"}},
 	}
@@ -223,11 +223,11 @@ func TestCatalogWidthAndLabeledDetails(t *testing.T) {
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
 	g := m.geometry()
 	if !strings.Contains(lines[0], "List") || ansi.StringWidth(lines[0]) != 124 ||
-		!strings.Contains(lines[g.catalogHeight], "GItmate / Status") ||
+		!strings.Contains(lines[g.catalogHeight], "GitMate / Status") ||
 		!strings.Contains(lines[g.catalogHeight], "Project") {
 		t.Fatalf("expected a full-width catalog above both detail panels: %q, %q", lines[0], lines[g.catalogHeight])
 	}
-	for _, label := range []string{"Workspace root:", root, "Project: deeply/nested/", project, "Category: projects_work", "State: Synced", "Local path:"} {
+	for _, label := range []string{"Workspace root:", root, "Project: deeply/nested/", project, "Category: platform", "State: Synced", "Local path:"} {
 		if !strings.Contains(strings.Join(lines, "\n"), label) {
 			t.Errorf("missing sidebar label or value %q", label)
 		}
@@ -253,7 +253,7 @@ func TestProjectColumnsKeepStatusFlagsAndAlignment(t *testing.T) {
 		return domain.Row{
 			Project: domain.Project{Key: domain.Key{Instance: instance, ProjectID: id}, Path: name,
 				NamespacePath: "team/services/" + name, Available: true, Archived: true},
-			Assignment: &domain.Assignment{Category: "projects_work"},
+			Assignment: &domain.Assignment{Category: "platform"},
 		}
 	}
 	m := New(nil, app.Snapshot{Rows: []domain.Row{makeRow(1, "api", "first"), makeRow(2, "選択", "second")}}).(*model)
@@ -263,7 +263,7 @@ func TestProjectColumnsKeepStatusFlagsAndAlignment(t *testing.T) {
 	m.ensureVisible()
 	var rows []string
 	for _, line := range strings.Split(ansi.Strip(m.View()), "\n")[:m.geometry().catalogHeight] {
-		if strings.Contains(line, "projects_work") && strings.Contains(line, "Remote · Archived") {
+		if strings.Contains(line, "platform") && strings.Contains(line, "Remote · Archived") {
 			rows = append(rows, line)
 		}
 	}
@@ -273,7 +273,7 @@ func TestProjectColumnsKeepStatusFlagsAndAlignment(t *testing.T) {
 	if !strings.Contains(rows[1], "›") {
 		t.Fatalf("expected the second row to be focused: %q", rows[1])
 	}
-	for _, field := range []string{"projects_work", "Remote · Archived"} {
+	for _, field := range []string{"platform", "Remote · Archived"} {
 		x0 := ansi.StringWidth(rows[0][:strings.Index(rows[0], field)])
 		x1 := ansi.StringWidth(rows[1][:strings.Index(rows[1], field)])
 		if x0 != x1 {

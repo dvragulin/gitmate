@@ -76,22 +76,25 @@ type Operation struct {
 }
 
 type InstanceState struct {
-	Name, URL, Status, Error, Provider string
-	LastAttempt, LastSuccess           time.Time
+	Name, URL, Status, Error, Provider      string
+	LastAttempt, LastSuccess, NextDiscovery time.Time
+	Stale                                   bool
 }
 
 type Row struct {
 	Project
-	Assignment *Assignment
-	Repo       Repository
-	LocalPath  string
-	Stale      bool
-	Operation  *Operation
+	Assignment      *Assignment
+	Repo            Repository
+	LocalPath       string
+	Stale, Checking, SourceOffline bool
+	Operation       *Operation
 }
 
 func (r Row) Flags() []string {
 	var flags []string
-	if !r.Repo.Present && r.Repo.StatusError == "" {
+	if r.Checking {
+		flags = append(flags, "CHECKING")
+	} else if !r.Repo.Present && r.Repo.StatusError == "" {
 		if r.Assignment != nil && r.Assignment.Managed {
 			flags = append(flags, "MISSING")
 		} else {

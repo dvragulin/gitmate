@@ -159,6 +159,8 @@ type UI struct {
 	TreeGuides        bool     `yaml:"treeGuides"`
 	CompactFolders    bool     `yaml:"compactFolders"`
 	DefaultTree       bool     `yaml:"defaultTree"`
+	ShowScrollbar     bool     `yaml:"showScrollbar"`
+	GroupDiskUsage    bool     `yaml:"groupDiskUsage"`
 	ShowDashboard     bool     `yaml:"showDashboard"`
 	LiveSearch        bool     `yaml:"liveSearch"`
 	ConfirmFetch      bool     `yaml:"confirmFetch"`
@@ -179,10 +181,7 @@ type Paths struct {
 func Defaults() Config {
 	var cfg Config
 	cfg.Version = 1
-	cfg.Workspace = Workspace{Root: "~/GIT", Categories: []string{
-		"projects_backend", "projects_infra", "projects_platform", "projects_tests", "projects_home",
-		"projects_istio", "projects_products", "projects_work",
-	}}
+	cfg.Workspace = Workspace{Root: "~/GIT", Categories: []string{"work", "personal"}}
 	cfg.Workers = Workers{API: 8, Clone: 3, Fetch: 4}
 	cfg.Sync.Discovery = Period{Enabled: true, Interval: 15 * time.Minute, OnStartup: false}
 	cfg.Sync.Fetch = Period{Enabled: true, Interval: time.Hour, OnStartup: true}
@@ -195,8 +194,18 @@ func Defaults() Config {
 		Browser:     Tool{"open", []string{"{url}"}},
 		Clipboard:   Tool{"pbcopy", nil},
 	}
+	if runtime.GOOS == "linux" {
+		linuxTools(&cfg.Tools)
+	}
 	cfg.Logging = Logging{"info", 10, 3}
-	cfg.UI = UI{Language: "en", Icons: "nerd", Tabs: []string{"projects", "local", "remote", "hidden", "outdated", "issues"}, ScrollOffset: 3, DefaultTree: true, HighlightTreePath: true, TreeGuides: true, CompactFolders: true, ShowDashboard: true, LiveSearch: true, Skin: "auto", EnableMouse: true, Reactive: true, SidebarWidth: 32, RefreshRate: time.Second}
+	cfg.UI = UI{
+		Language: "en", Icons: "nerd", Skin: "auto",
+		Tabs:        []string{"projects", "local", "remote", "hidden", "outdated", "issues"},
+		DefaultTree: true, HighlightTreePath: true, TreeGuides: true, CompactFolders: true,
+		ShowDashboard: true, ShowScrollbar: true, GroupDiskUsage: true,
+		ScrollOffset: 3, SidebarWidth: 32, LiveSearch: true, EnableMouse: true,
+		Reactive: true, RefreshRate: time.Second,
+	}
 	return cfg
 }
 
@@ -244,7 +253,7 @@ func (p Paths) Lock() (func(), error) {
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = unix.Close(fd)
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, errors.New("another GItmate instance is using this directory")
+			return nil, errors.New("another GitMate instance is using this directory")
 		}
 		return nil, err
 	}
@@ -463,7 +472,7 @@ func UpdateCategories(path string, expected Workspace, categories []string) erro
 		return err
 	}
 	if cfg.Workspace.Root != expected.Root || !slices.Equal(cfg.Workspace.Categories, expected.Categories) {
-		return errors.New("workspace configuration changed on disk. Restart GItmate before editing categories")
+		return errors.New("workspace configuration changed on disk. Restart GitMate before editing categories")
 	}
 	node := doc.Content[0]
 	for _, field := range []string{"workspace", "categories"} {

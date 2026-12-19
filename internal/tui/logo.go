@@ -39,7 +39,7 @@ func terminalLogo() footerLogo {
 		os.Getenv("TMUX") != "" || os.Getenv("STY") != "" {
 		return footerLogo{}
 	}
-	// Detect the terminal hosting Gitmate, independently of the launcher
+	// Detect the terminal hosting GitMate, independently of the launcher
 	// configured for opening repositories.
 	switch os.Getenv("TERM_PROGRAM") {
 	case "WezTerm":
@@ -104,6 +104,6 @@ func (m model) logoLink() string {
 	}
 	// Link only the cells beneath the transparent image. Leave the version
 	// and right margin outside the terminal hyperlink.
-	link := ansi.SetHyperlink(app.GitmateURL) + style.Render(strings.Repeat(" ", logoColumns)) + ansi.ResetHyperlink()
+	link := ansi.SetHyperlink(app.GitMateURL) + style.Render(strings.Repeat(" ", logoColumns)) + ansi.ResetHyperlink()
 	return link + p.menu.Render(" ") + ansi.CursorHorizontalAbsolute(m.width-logoColumns) + m.logo.image(style.GetBackground())
 }

@@ -11,7 +11,7 @@ import (
 
 func TestLocalTreeFollowsAssignmentAndProjectsKeepsNamespace(t *testing.T) {
 	key := domain.Key{Instance: "lab", ProjectID: 1}
-	const root = "/Users/demo/GIT"
+	const root = "/workspace/GIT"
 	snapshot := func(category, prefix, rel string) app.Snapshot {
 		return app.Snapshot{Rows: []domain.Row{
 			{
@@ -71,9 +71,9 @@ func TestLocalTreeFollowsAssignmentAndProjectsKeepsNamespace(t *testing.T) {
 
 func TestLocalTreeUsesConfiguredRootName(t *testing.T) {
 	m := New(nil, app.Snapshot{}).(*model)
-	m.workspace = "/Volumes/code/sources"
+	m.workspace = "/workspace/sources"
 	m.view = "local"
-	row := domain.Row{LocalPath: "/Volumes/code/sources/personal/example"}
+	row := domain.Row{LocalPath: "/workspace/sources/personal/example"}
 	if got := m.catalogPath(&row); got != "sources/personal/example" {
 		t.Fatalf("local path %q", got)
 	}

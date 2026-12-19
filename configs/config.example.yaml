@@ -3,8 +3,8 @@ version: 1
 workspace:
   root: ~/GIT
   categories:
-    - projects_backend
-    - projects_platform
+    - work
+    - personal
 
 gitlab:
   instances:
@@ -80,6 +80,8 @@ ui:
   liveSearch: true
   confirmFetch: false
   showDashboard: true
+  showScrollbar: true
+  groupDiskUsage: true
   squareBorders: false
   # Optional color overrides for the active skin.
   # theme:

@@ -188,6 +188,7 @@ func (m model) branchOverlay(screen []string) {
 		rows = append(rows, p.menu.Render(" "+m.tr("No matching branches")))
 	}
 	box := renderPanel(p.highlight.Render(" "+d.title+" "), "", rows, w, h, p.promptCommandBorder, p.body)
+	m.scrollbar(box, h-room-1, room, len(names), start)
 	overlay(screen, box, (m.width-w)/2, (len(screen)-h)/2, m.width)
 }
 

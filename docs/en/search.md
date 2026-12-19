@@ -1,8 +1,10 @@
 # Search and commands
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/search.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/search.md)
 
 Press `:` to open commands or `/` to filter the current view. Use `Tab` to complete input and `↑` or `↓` to choose a suggestion. `Enter` applies it and `Esc` cancels. In search, `Ctrl+P` and `Ctrl+N` move through previous queries.
+
+Prefix a term with `~` to match paths with the built-in [fzf](https://github.com/junegunn/fzf) algorithm. For example, `/~pltfm` matches `platform`. List view ranks all results by score. Tree view ranks projects within each folder. No separate fzf executable is required.
 
 ## Examples
 
@@ -19,7 +21,7 @@ Press `:` to open commands or `/` to filter the current view. Use `Tab` to compl
 
 Terms are case-insensitive and must all match. Double quotes keep spaces together. Prefix a term with `!` to exclude it. `local:` and `archived:` accept `true` or `false`. To find archived projects, first make them visible with `H` if necessary.
 
-Supported `status:` values are `remote`, `missing`, `queued`, `deleting`, `cloning`, `synced`, `fetching`, `pulling`, `error`, `stale`, `unavailable`, `archived`, `no_upstream`, `detached`, `dirty`, `outdated`, `ahead`.
+Supported `status:` values are `remote`, `checking`, `missing`, `queued`, `deleting`, `cloning`, `synced`, `fetching`, `pulling`, `error`, `stale`, `unavailable`, `archived`, `no_upstream`, `detached`, `dirty`, `outdated`, `ahead`.
 
 ## Filtering repositories before a pull
 
@@ -36,7 +38,7 @@ Open `:outdated` to list local branches that are behind their upstream. Apply `/
 | `:categories` | Manage categories. Use `:category work` to open one |
 | `:instances` `:queue` `:notifications` `:logs` | Source status, job queue, notifications and logs |
 | `:settings` `:columns` `:help` | Interface preferences, column order and searchable shortcuts |
-| `:q` `:quit` | Exit Gitmate |
+| `:q` `:quit` | Exit GitMate |
 
 A project view accepts a filter after its name. For example, `:projects provider:gitlab status:stale` replaces the current query. Switching tabs keeps the filter. From the catalog, `Esc` clears an existing selection first, then the active filter. `:selected` without arguments clears the filter to help review your selection.
 

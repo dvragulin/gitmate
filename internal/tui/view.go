@@ -70,9 +70,36 @@ func (m model) geometry() geometry {
 	return geometry{catalogWidth: width, catalogHeight: height - dashboard, dashboardHeight: dashboard}
 }
 
+// Bubble Tea asks for View after every mouse message. Reuse an identical frame
+// only for motion within the current row. The next Update returns the real model.
+type repeatedFrame struct{ *model }
+
+func (r repeatedFrame) View() string { return *r.lastFrame }
+
+// Keep the thumb on the border so it never consumes a table column.
+func (m model) scrollbar(lines []string, top, visible, total, offset int) {
+	if !m.settings.ui.ShowScrollbar || visible < 1 || total <= visible || top < 0 || top+visible > len(lines) {
+		return
+	}
+	size := max(1, visible*visible/total)
+	start := top + (visible-size)*min(max(offset, 0), total-visible)/(total-visible)
+	for i := 0; i < size; i++ {
+		glyph := "┃"
+		if size >= 3 {
+			if i == 0 {
+				glyph = "╻"
+			} else if i == size-1 {
+				glyph = "╹"
+			}
+		}
+		line := lines[start+i]
+		lines[start+i] = ansi.Cut(line, 0, ansi.StringWidth(line)-1) + m.settings.palette.highlight.Bold(false).Render(glyph)
+	}
+}
+
 func (m model) View() string {
 	if m.width < 24 || m.height < 9 {
-		return clipped(m.tr("GItmate · enlarge the terminal"), m.width) + m.logo.clear
+		return clipped(m.tr("GitMate · enlarge the terminal"), m.width) + m.logo.clear
 	}
 	g := m.geometry()
 	var lines []string
@@ -98,6 +125,9 @@ func (m model) View() string {
 	if m.settings.ui.SquareBorders {
 		output = strings.NewReplacer("╭", "┌", "╮", "┐", "╰", "└", "╯", "┘").Replace(output)
 	}
+	if m.lastFrame != nil {
+		*m.lastFrame = output
+	}
 	return output
 }
 
@@ -111,12 +141,17 @@ func (m model) panelFrame(number int) lipgloss.Style {
 
 func (m model) panel(number int, title string, body []string, width, height int) []string {
 	frame := m.panelFrame(number)
+	total, start := len(body), 0
 	if m.focus == number {
-		start := min(m.panelOffset, max(0, len(body)-height+2))
+		start = min(m.panelOffset, max(0, len(body)-height+2))
 		body = body[start:]
 	}
 	label := frame.Bold(number == m.focus).Render(fmt.Sprintf(" [%d] %s ", number, title))
-	return renderPanel(label, "", body, width, height, frame, m.settings.palette.body)
+	box := renderPanel(label, "", body, width, height, frame, m.settings.palette.body)
+	if m.focus == number {
+		m.scrollbar(box, 1, height-2, total, start)
+	}
+	return box
 }
 
 func renderPanel(title, right string, body []string, width, height int, frame, fill lipgloss.Style) []string {
@@ -207,12 +242,8 @@ func (m model) catalogPane(g geometry) []string {
 	p := m.settings.palette
 	frame := m.panelFrame(1)
 	lines := renderPanel(m.catalogTitle(g.catalogWidth-3-ansi.StringWidth(count)), count, body, g.catalogWidth, g.catalogHeight, frame, p.body)
-	if visible := g.catalogHeight - 3; hasProjects(m.view) && visible > 0 && len(m.entries) > visible && m.dialog == nil && m.mode != "command" {
-		size := max(1, visible*visible/len(m.entries))
-		start := (visible - size) * min(m.offset, len(m.entries)-visible) / (len(m.entries) - visible)
-		for i := start + 2; i < start+size+2 && i < len(lines)-1; i++ {
-			lines[i] = ansi.Cut(lines[i], 0, g.catalogWidth-1) + p.highlight.Render("┃")
-		}
+	if m.dialog == nil && m.mode != "command" {
+		m.scrollbar(lines, 2, g.catalogHeight-3, len(m.entries), m.offset)
 	}
 	if len(m.entries) > 0 && m.dialog == nil && m.mode != "command" {
 		pos := m.trf(" %d of %d ", m.cursor+1, len(m.entries))
@@ -427,7 +458,7 @@ func (m model) renderTable(width, height int) []string {
 	}
 	title := make([]string, 0, len(cols))
 	for i, col := range cols {
-		name := m.tr(col.label)
+		name := m.columnLabel(col.label)
 		style := p.header
 		if catalog && !m.tree && m.sortBy == col.index {
 			arrow := " ↑"
@@ -552,7 +583,7 @@ func (m model) renderTable(width, height int) []string {
 				counter := ""
 				if e.tree {
 					if start := strings.LastIndex(cell, " ("); start >= 0 && strings.HasSuffix(cell, ")") {
-						counter = p.menu.Bold(false).Faint(true).Render(cell[start:])
+						counter = p.menu.Bold(false).Render(cell[start:])
 						cell = cell[:start]
 					}
 				}
@@ -996,7 +1027,9 @@ func (m model) contextActions() []shortcut {
 				return []shortcut{{"[ ]", "tab"}, {"↑/↓", "scroll"}, {"Esc", "close"}}
 			}
 			return []shortcut{{"[ ]", "tab"}, {"←/→", "choose"}, {"Enter", "confirm"}, {"Esc", "cancel"}}
-		case "actions-menu", "sort":
+		case "actions-menu":
+			return []shortcut{{"/", "search"}, {"Enter", "apply"}, {"Esc", "cancel"}}
+		case "sort":
 			return []shortcut{{"↑/↓", "navigate"}, {"Enter", "apply"}, {"Esc", "cancel"}}
 		case "pull", "delete":
 			return []shortcut{{"←/→", "choose"}, {"Enter", "confirm"}, {"Esc", "cancel"}, {"j/k", "scroll"}}

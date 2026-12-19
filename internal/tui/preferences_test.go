@@ -103,13 +103,14 @@ func TestSettingsChangeToolsAndLanguage(t *testing.T) {
 		t.Fatalf("saved preferences: %v", err)
 	}
 	if runtime.GOOS == "darwin" {
+		projectPath := filepath.Join(t.TempDir(), "demo project")
 		resolver := tools.Tools{Config: cfg.Tools}
 		for key, appName := range map[string]string{"terminal": "iTerm", "editor": "Visual Studio Code"} {
-			cmd, err := resolver.Command(context.Background(), key, "/tmp/demo project", "")
+			cmd, err := resolver.Command(context.Background(), key, projectPath, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if filepath.Base(cmd.Path) != "open" || !slices.Equal(cmd.Args[1:], []string{"-a", appName, "/tmp/demo project"}) {
+			if filepath.Base(cmd.Path) != "open" || !slices.Equal(cmd.Args[1:], []string{"-a", appName, projectPath}) {
 				t.Fatal(cmd.Args)
 			}
 		}
@@ -119,7 +120,7 @@ func TestSettingsChangeToolsAndLanguage(t *testing.T) {
 	}
 	m.dismissToast()
 	screen := ansi.Strip(m.View())
-	for _, label := range []string{"Список", "ПРОЕКТ", "Статус", "Операции", "? справка", "v1.2.3", "dev/team/platform/api-001", "origin/feature"} {
+	for _, label := range []string{"Список", "Проект", "Статус", "Операции", "? справка", "v1.2.3", "dev/team/platform/api-001", "origin/feature"} {
 		if !strings.Contains(screen, label) {
 			t.Fatalf("missing %s\n%s", label, screen)
 		}
@@ -130,9 +131,10 @@ func TestSettingsChangeToolsAndLanguage(t *testing.T) {
 	pressKey(m, tea.KeyDown)
 	typeKey(m, "e")
 	pressKey(m, tea.KeyCtrlU)
-	typeKey(m, "/tmp/My Editor")
+	editorPath := filepath.Join(t.TempDir(), "My Editor")
+	typeKey(m, editorPath)
 	pressKey(m, tea.KeyEnter)
-	if m.launchers.Editor.Command != "/tmp/My Editor" {
+	if m.launchers.Editor.Command != editorPath {
 		t.Fatal("custom executable path split")
 	}
 	pressKey(m, tea.KeyEsc)
@@ -140,7 +142,7 @@ func TestSettingsChangeToolsAndLanguage(t *testing.T) {
 		t.Fatal("cancel failed")
 	}
 	data, err := os.ReadFile(filepath.Join(paths.Dir, "config.yaml"))
-	if err != nil || strings.Contains(string(data), "/tmp/My Editor") {
+	if err != nil || strings.Contains(string(data), editorPath) {
 		t.Fatal("cancel saved changes")
 	}
 }
@@ -159,16 +161,16 @@ func TestActionPanelAndDashboard(t *testing.T) {
 		t.Fatal(header)
 	}
 	rows := m.progressLines(50, 7)
-	if len(rows) != 4 || strings.Join(strings.Fields(ansi.Strip(rows[0])), " ") != "State Operation Project" {
+	if len(rows) != 5 || strings.Join(strings.Fields(ansi.Strip(rows[0])), " ") != "State Operation Project" {
 		t.Fatalf("progress rows %v", rows)
 	}
 	table := strings.Join(rows, "\n")
-	for _, s := range []string{"Discovery", "details not in table", "Receiving objects", "Running:"} {
+	for _, s := range []string{"details not in table", "Receiving objects", "Running:"} {
 		if strings.Contains(table, s) {
 			t.Fatal(table)
 		}
 	}
-	for _, s := range []string{"Fetch", "Pull", "Clone", "Cancelled", "Failed", "15%"} {
+	for _, s := range []string{"Discovery", "Page 1", "Fetch", "Pull", "Clone", "Cancelled", "Failed", "15%"} {
 		if !strings.Contains(table, s) {
 			t.Fatal(table)
 		}
@@ -198,9 +200,9 @@ func TestRussianPreservesNamesAndShortcuts(t *testing.T) {
 	r := m.snapshot.Rows[0]
 	r.NamespacePath = "Project/Settings"
 	r.Repo.Git.Branch = "Local"
-	r.LocalPath = "/tmp/Project/Settings"
+	r.LocalPath = "/demo/Project/Settings"
 	data := strings.Join(m.projectDetail(r), "\n")
-	for _, want := range []string{"Проект: Project/Settings", "Ветка: Local", "Локальный путь: /tmp/Project/Settings"} {
+	for _, want := range []string{"Проект: Project/Settings", "Ветка: Local", "Локальный путь: /demo/Project/Settings"} {
 		if !strings.Contains(data, want) {
 			t.Fatal(data)
 		}
@@ -269,7 +271,7 @@ func TestSourceTableDiscovery(t *testing.T) {
 	m.snapshot.Instances = []domain.InstanceState{
 		{Name: "platform", Status: "ONLINE", LastSuccess: now},
 		{Name: "github", Provider: config.GitHubProvider, Status: "ONLINE", LastSuccess: now.Add(-3 * time.Minute)},
-		{Name: "sbmt", Status: "ONLINE", LastSuccess: now.Add(-time.Minute)},
+		{Name: "acme", Status: "ONLINE", LastSuccess: now.Add(-time.Minute)},
 	}
 	status := func(width, budget int) string {
 		rows := m.statusLines(width, budget)
@@ -313,17 +315,17 @@ func TestSourceTableDiscovery(t *testing.T) {
 			}
 		}
 		m.snapshot.Operations = []domain.Operation{
-			{ID: 1, Kind: "discovery", Key: domain.Key{Instance: "sbmt"}, Status: domain.Running, Progress: "Page 42 · projects · 4100 loaded"},
+			{ID: 1, Kind: "discovery", Key: domain.Key{Instance: "acme"}, Status: domain.Running, Progress: "Page 42 · projects · 4100 loaded"},
 			{ID: 2, Kind: "discovery", Key: domain.Key{Instance: "github"}, Status: domain.Pending},
 		}
 		screen = status(75, 7)
 		lines = strings.Split(screen, "\n")
 		last := lines[len(lines)-1]
-		if strings.Count(screen, "sbmt") != 1 || !strings.Contains(last, "sbmt") || !strings.Contains(last, m.tr("Discovery")) || !strings.Contains(last, "42") || !strings.Contains(lines[len(lines)-2], m.tr("queued")) {
+		if strings.Count(screen, "acme") != 1 || !strings.Contains(last, "acme") || !strings.Contains(last, m.tr("Discovery")) || !strings.Contains(last, "42") || !strings.Contains(lines[len(lines)-2], m.tr("queued")) {
 			t.Fatal(screen)
 		}
 		for _, w := range []int{24, 32, 45, 68} {
-			if short := status(w, 2); !strings.Contains(short, "sbmt") || !strings.Contains(short, "42") {
+			if short := status(w, 2); !strings.Contains(short, "acme") || !strings.Contains(short, "42") {
 				t.Fatal(short)
 			}
 		}
@@ -396,13 +398,14 @@ func TestLegacyVSCodeWithoutCLI(t *testing.T) {
 	}
 	t.Setenv("PATH", "/usr/bin")
 	editor := config.Tool{Command: "code", Args: []string{"{path}"}}
+	projectPath := filepath.Join(t.TempDir(), "demo project")
 	resolver := tools.Tools{Config: config.Tools{Editor: editor}}
-	cmd, err := resolver.Command(context.Background(), "editor", "/tmp/demo project", "")
-	if err != nil || launcherName(editor) != "Visual Studio Code" || !slices.Equal(cmd.Args[1:], []string{"-a", "Visual Studio Code", "/tmp/demo project"}) {
+	cmd, err := resolver.Command(context.Background(), "editor", projectPath, "")
+	if err != nil || launcherName(editor) != "Visual Studio Code" || !slices.Equal(cmd.Args[1:], []string{"-a", "Visual Studio Code", projectPath}) {
 		t.Fatalf("legacy launcher: %v %v", cmd, err)
 	}
 	resolver.Config.Editor.Args = []string{"--custom", "{path}"}
-	if _, err := resolver.Command(context.Background(), "editor", "/tmp/demo project", ""); err == nil {
+	if _, err := resolver.Command(context.Background(), "editor", projectPath, ""); err == nil {
 		t.Fatal("overrode a custom editor")
 	}
 }

@@ -24,16 +24,27 @@ type ScanProgress struct {
 	Completed, Total int
 }
 
+type rowCache struct {
+	metadata, repositories, jobs, visibility uint64
+	assignments                              map[domain.Key]domain.Assignment
+	stale, offline map[string]bool
+	pending                                  int
+	groups                                   []domain.Group
+	rows                                     []domain.Row
+	version                                  uint64
+}
+
 type Snapshot struct {
-	LocalScan  ScanProgress
-	Rows       []domain.Row
-	Groups     []domain.Group
-	Instances  []domain.InstanceState
-	Operations []domain.Operation
-	Categories []string
-	Visibility workspace.Visibility
-	Metrics    map[scheduler.Pool]scheduler.Metrics
-	Recovery   []string
+	RowsVersion uint64
+	LocalScan   ScanProgress
+	Rows        []domain.Row
+	Groups      []domain.Group
+	Instances   []domain.InstanceState
+	Operations  []domain.Operation
+	Categories  []string
+	Visibility  workspace.Visibility
+	Metrics     map[scheduler.Pool]scheduler.Metrics
+	Recovery    []string
 }
 
 // Without discovery data the stored prefix and relative path together
@@ -47,15 +58,19 @@ func assignedProject(a domain.Assignment) domain.Project {
 }
 
 func (a *App) Snapshot() (Snapshot, error) {
+	a.snapshotMu.Lock()
+	defer a.snapshotMu.Unlock()
 	categories, assignments, visibility := a.workspace.Snapshot()
+	// Read pending keys first. A scan that completes during the SQLite read
+	// may stay Checking for one more frame but cannot briefly show Missing.
+	a.scanMu.Lock()
+	scan, checking, started := a.localScan, maps.Clone(a.unchecked), a.started
+	a.scanMu.Unlock()
 	catalog, err := a.store.Catalog(a.ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := Snapshot{Categories: categories, Visibility: visibility, Operations: catalog.Operations, Metrics: a.scheduler.Metrics()}
-	a.scanMu.Lock()
-	s.LocalScan = a.localScan
-	a.scanMu.Unlock()
+	s := Snapshot{LocalScan: scan, Categories: categories, Visibility: visibility, Operations: catalog.Operations, Metrics: a.scheduler.Metrics()}
 	for _, item := range a.recovery {
 		s.Recovery = append(s.Recovery, item.Message)
 	}
@@ -63,18 +78,47 @@ func (a *App) Snapshot() (Snapshot, error) {
 	for _, inst := range a.cfg.Sources() {
 		configured[inst.Name] = inst.Provider
 	}
-	instances := make(map[string]domain.InstanceState)
+	now := time.Now()
+	stale := map[string]bool{}
+	offline := map[string]bool{}
+	period := a.cfg.Sync.Discovery
 	for _, inst := range catalog.Instances {
 		if inst.Provider = configured[inst.Name]; inst.Provider != "" {
+			inst.Stale = inst.LastSuccess.IsZero() || now.Sub(inst.LastSuccess) >= period.Interval || (inst.Status != "ONLINE" && inst.Status != "SYNCING" && inst.Status != "CACHED")
+			stale[inst.Name] = inst.Stale
+			offline[inst.Name] = inst.Status == "OFFLINE"
+			if period.Enabled {
+				anchor := inst.LastSuccess
+				if inst.Status == "OFFLINE" || inst.Status == "NO TOKEN" {
+					anchor = inst.LastAttempt
+				}
+				if anchor.IsZero() {
+					anchor = started
+				}
+				if !anchor.IsZero() {
+					inst.NextDiscovery = anchor.Add(period.Interval)
+				}
+			}
 			s.Instances = append(s.Instances, inst)
-			instances[inst.Name] = inst
 		}
 	}
-	for _, group := range catalog.Groups {
-		if configured[group.Instance] != "" {
-			s.Groups = append(s.Groups, group)
+	cache := &a.cachedRows
+	if cache.version != 0 && cache.metadata == catalog.Metadata {
+		s.Groups = cache.groups
+	} else {
+		for _, group := range catalog.Groups {
+			if configured[group.Instance] != "" {
+				s.Groups = append(s.Groups, group)
+			}
 		}
 	}
+	if cache.version != 0 && cache.metadata == catalog.Metadata && cache.repositories == catalog.Repositories && cache.jobs == catalog.Jobs &&
+		cache.visibility == visibility.Revision && cache.pending == len(checking) && maps.Equal(cache.assignments, assignments) && maps.Equal(cache.stale, stale) && maps.Equal(cache.offline, offline) {
+		s.Rows, s.RowsVersion = cache.rows, cache.version
+		return s, nil
+	}
+	s.RowsVersion = cache.version + 1
+	*cache = rowCache{groups: s.Groups, metadata: catalog.Metadata, repositories: catalog.Repositories, jobs: catalog.Jobs, visibility: visibility.Revision, assignments: maps.Clone(assignments), pending: len(checking), stale: stale, offline: offline, version: s.RowsVersion}
 	repos := make(map[domain.Key]domain.Repository, len(catalog.Repos))
 	for _, r := range catalog.Repos {
 		repos[r.Key] = r
@@ -83,7 +127,6 @@ func (a *App) Snapshot() (Snapshot, error) {
 	for _, op := range catalog.ProjectOps {
 		operations[op.Key] = op
 	}
-	now := time.Now()
 	s.Rows = make([]domain.Row, 0, len(catalog.Projects)+len(assignments))
 	pendingHidden := maps.Clone(visibility.HiddenProjects)
 	add := func(p domain.Project) {
@@ -91,10 +134,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 		if p.Provider == "" {
 			p.Provider = configured[p.Instance]
 		}
-		state := instances[p.Instance]
-		stale := state.LastSuccess.IsZero() || now.Sub(state.LastSuccess) >= a.cfg.Sync.Discovery.Interval ||
-			(state.Status != "ONLINE" && state.Status != "SYNCING" && state.Status != "CACHED")
-		row := domain.Row{Project: p, Stale: stale}
+		row := domain.Row{Project: p, Stale: stale[p.Instance], SourceOffline: offline[p.Instance], Checking: checking[p.Key]}
 		if op, ok := operations[p.Key]; ok {
 			row.Operation = &op
 		}
@@ -117,6 +157,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 	for key := range pendingHidden {
 		add(domain.Project{Key: key, Name: key.String()})
 	}
+	cache.rows = s.Rows
 	return s, nil
 }
 
@@ -174,6 +215,12 @@ func (a *App) External(name string, key domain.Key) (*exec.Cmd, func(), error) {
 	return cmd, finish, nil
 }
 
+// ToolAvailable resolves the launcher without executing it or opening a checkout.
+func (a *App) ToolAvailable(name string) bool {
+	_, err := a.externalCommand(name, "", "")
+	return err == nil
+}
+
 func (a *App) externalCommand(name, path, address string) (*exec.Cmd, error) {
 	a.toolsMu.RLock()
 	external := a.tools
@@ -181,11 +228,11 @@ func (a *App) externalCommand(name, path, address string) (*exec.Cmd, error) {
 	return external.Command(a.ctx, name, path, address)
 }
 
-const GitmateURL = "https://github.com/dvragulin/gitmate"
+const GitMateURL = "https://github.com/dvragulin/gitmate"
 
-// OpenGitmate opens the application repository without locking a catalog project.
-func (a *App) OpenGitmate() error {
-	cmd, err := a.externalCommand("browser", "", GitmateURL)
+// OpenGitMate opens the application repository without locking a catalog project.
+func (a *App) OpenGitMate() error {
+	cmd, err := a.externalCommand("browser", "", GitMateURL)
 	if err != nil {
 		return err
 	}

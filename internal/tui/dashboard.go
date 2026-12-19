@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"gitmate/internal/config"
 	"gitmate/internal/domain"
 	"gitmate/internal/scheduler"
+	"os"
 )
 
 func (m model) dashboard(width, height int) []string {
@@ -46,7 +46,7 @@ func (m model) panelContent(number, width, height int) (string, []string) {
 		if m.focus == 2 {
 			budget = len(m.snapshot.Operations) + len(m.snapshot.Instances) + 12
 		}
-		title := "GItmate / Status"
+		title := "GitMate / Status"
 		if width < 28 {
 			title = "Status"
 		}
@@ -296,6 +296,19 @@ func (m model) sourceTable(instances []domain.InstanceState, active map[string]d
 		case "SYNCING":
 			row.style = p.running
 		}
+		if inst.LastSuccess.IsZero() && inst.Status == "CACHED" {
+			row.state = m.tr("Not synced")
+		} else if inst.Stale && (inst.Status == "CACHED" || inst.Status == "ONLINE") {
+			row.state, row.style = m.tr("Stale"), p.warning
+		}
+		if !inst.NextDiscovery.IsZero() && inst.Status != "NO TOKEN" && width >= 44 {
+			wait := time.Until(inst.NextDiscovery).Round(time.Minute)
+			next := m.tr("due")
+			if wait > 0 {
+				next = m.trf("next in %dm", int(wait.Minutes()))
+			}
+			row.details += " · " + next
+		}
 		if op, ok := active[inst.Name]; ok {
 			row.state, row.style = m.tr("Discovery"), p.running
 			row.details = m.tr("queued")
@@ -336,66 +349,21 @@ func (m model) sourceTable(instances []domain.InstanceState, active map[string]d
 }
 
 func (m model) statusSummary(width, budget int) []string {
-	type stateCounts struct{ online, syncing, total int }
-	providers := map[string]stateCounts{}
-	for _, inst := range m.snapshot.Instances {
-		provider := inst.Provider
-		if provider == "" {
-			provider = config.GitLabProvider
-		}
-		counts := providers[provider]
-		counts.total++
-		switch inst.Status {
-		case "ONLINE":
-			counts.online++
-		case "SYNCING":
-			counts.syncing++
-		}
-		providers[provider] = counts
-	}
 	api := m.snapshot.Metrics[scheduler.API]
-	var sources, compact []string
-	for _, provider := range []string{config.GitLabProvider, config.GitHubProvider} {
-		c := providers[provider]
-		if c.total == 0 {
-			continue
-		}
-		line := m.trf("%s: %d of %d online", provider, c.online, c.total)
-		if c.syncing > 0 {
-			line += m.trf(" · syncing %d", c.syncing)
-		}
-		sources = append(sources, line)
-		compact = append(compact, fmt.Sprintf("%s %d/%d", provider, c.online, c.total))
+	var lines []string
+	if len(m.snapshot.Instances) == 0 && !m.discovering() {
+		lines = append(lines, m.tr("No repository sources configured"))
 	}
-	if len(sources) == 0 {
-		sources = append(sources, m.tr("No repository sources configured"))
-	}
-	apiLine := m.trf("API: %d of %d workers busy", api.Active, api.Limit)
-	if api.Limit == 0 {
-		apiLine = m.tr("API: idle")
-	}
-	if width < 44 {
-		apiLine = m.trf("API: %d/%d busy", api.Active, api.Limit)
-		if api.Limit == 0 {
-			apiLine = m.tr("API: idle")
-		}
-	}
-	if len(sources) > 1 && len(sources)+1 >= budget {
-		summary := strings.Join(compact, " · ")
-		if line := m.tr("Online sources") + ": " + summary; ansi.StringWidth(line) <= width-4 {
-			summary = line
-		}
-		sources = []string{summary}
-	}
-	if budget <= 2 && len(sources) == 1 && api.Limit > 0 && ansi.StringWidth(sources[0]+apiLine)+3 > width-4 {
-		apiLine = m.trf("API: %d/%d busy", api.Active, api.Limit)
-	}
-	lines := append(sources, apiLine)
-	if combined := lines[0] + "   " + lines[1]; ansi.StringWidth(combined) <= width-4 {
-		lines = append([]string{combined}, lines[2:]...)
+	if api.Limit > 0 && (api.Busy() || budget > 1) {
+		lines = append(lines, m.trf("API: %d/%d busy", api.Active, api.Limit))
 	}
 	if m.workspace != "" {
-		lines = append(lines, m.tr("Workspace root")+": "+m.workspace)
+		root := shortHome(m.workspace)
+		label := m.tr("Workspace root") + ": "
+		if ansi.StringWidth(label+root) > width-4 {
+			root = compactProjectPath(root, max(1, width-4-ansi.StringWidth(label)))
+		}
+		lines = append(lines, label+root)
 	}
 	return lines
 }
@@ -474,6 +442,13 @@ func instanceLabel(status string) string {
 	}
 }
 
+func shortHome(path string) string {
+	if home := os.Getenv("HOME"); home != "" && strings.HasPrefix(path, home+"/") {
+		return "~" + path[len(home):]
+	}
+	return path
+}
+
 func (m model) contextSummary() (string, []string) {
 	if hasProjects(m.view) && len(m.selected) > 1 {
 		return "Selection", m.selectionLines()
@@ -493,15 +468,23 @@ func (m model) contextSummary() (string, []string) {
 		if name == "" {
 			name = r.Key.String()
 		}
-		localPath := r.LocalPath
+		localPath := shortHome(r.LocalPath)
 		if localPath == "" {
 			localPath = "—"
 		}
-		lines := []string{m.tr("Project") + ": " + name, m.tr("State") + ": " + m.stateLabel(projectStatus(*r)), m.tr("Category") + ": " + category, m.tr("Local path") + ": " + localPath}
+		lines := []string{m.tr("Project") + ": " + name, m.tr("State") + ": " + m.stateLabel(projectState(*r)), m.tr("Category") + ": " + category, m.tr("Local path") + ": " + localPath}
 		if r.Repo.Git.Branch != "" {
 			line := m.tr("Branch") + ": " + r.Repo.Git.Branch
 			if r.Repo.Git.Upstream != "" {
 				line += " → " + r.Repo.Git.Upstream
+			}
+			if git := r.Repo.Git; git.Ahead > 0 || git.Behind > 0 {
+				if git.Ahead > 0 {
+					line += fmt.Sprintf(" ↑%d", git.Ahead)
+				}
+				if git.Behind > 0 {
+					line += fmt.Sprintf(" ↓%d", git.Behind)
+				}
 			}
 			lines = append(lines, line)
 		}

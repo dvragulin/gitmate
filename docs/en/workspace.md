@@ -1,6 +1,6 @@
 # Workspace and repository management
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/workspace.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/workspace.md)
 
 ## Catalog views
 
@@ -10,7 +10,7 @@
 | `:workspace` | Categories and assigned paths, even before a clone exists |
 | `:local` | Verified checkouts under the name of the workspace root, for example `GIT` |
 
-Gitmate checks assigned paths. It does not recursively import every Git repository on disk. A category is a physical directory under `workspace.root`. The source name identifies a server in the catalog and is not automatically added to the checkout path.
+GitMate checks assigned paths. It does not recursively import every Git repository on disk. A category is a physical directory under `workspace.root`. The source name identifies a server in the catalog and is not automatically added to the checkout path.
 
 ## Local path prefixes
 
@@ -28,7 +28,7 @@ Full              ~/GIT/work/acme/platform/services/billing
 3. Switch to **Preview** with `]`. Compare the current and proposed paths. Use `[` to change the prefix.
 4. Confirm the plan. A local checkout moves on disk. An uncloned project gets a destination for its next clone. The server namespace stays the same.
 
-For several repositories, the prefix choices come from their common path. Inspect every destination. Two different servers can have a project with the same path. Resolve collisions by choosing another category or keeping more of the prefix. Gitmate checks existing folders against the expected origin.
+For several repositories, the prefix choices come from their common path. Inspect every destination. Two different servers can have a project with the same path. Resolve collisions by choosing another category or keeping more of the prefix. GitMate checks existing folders against the expected origin.
 
 Use `:categories` to create a category (`n`), rename it (`R`), or remove an empty one (`d`). Review moves before renaming a category that contains checkouts.
 

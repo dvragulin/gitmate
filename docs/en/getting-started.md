@@ -1,6 +1,6 @@
 # Getting started
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/getting-started.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/getting-started.md)
 
 ## Build and initialize
 
@@ -13,7 +13,7 @@ make build
 ./bin/gitmate init
 ```
 
-`init` prints the configuration directory. The default is `~/.config/gitmate`. If `XDG_CONFIG_HOME` is set, Gitmate uses `$XDG_CONFIG_HOME/gitmate`. The compiled executable is `bin/gitmate`. To install it in your Go binary directory, run `go install ./cmd/gitmate`.
+`init` prints the configuration directory. The default is `~/.config/gitmate`. If `XDG_CONFIG_HOME` is set, GitMate uses `$XDG_CONFIG_HOME/gitmate`. The compiled executable is `bin/gitmate`. To install it in your Go binary directory, run `go install ./cmd/gitmate`.
 
 ## Connect a source
 
@@ -39,7 +39,7 @@ github:
       clone_protocol: ssh
 ```
 
-Set each token in the environment of the shell that launches Gitmate. The YAML contains the variable **name**. For a one-session prompt in Bash or Zsh, run `read -rs GITMATE_GITHUB_TOKEN`, paste the token, press Enter, then run `export GITMATE_GITHUB_TOKEN`. Repeat with `GITMATE_GITLAB_TOKEN` if needed.
+Set each token in the environment of the shell that launches GitMate. The YAML contains the variable **name**. For a one-session prompt in Bash or Zsh, run `read -rs GITMATE_GITHUB_TOKEN`, paste the token, press Enter, then run `export GITMATE_GITHUB_TOKEN`. Repeat with `GITMATE_GITLAB_TOKEN` if needed.
 
 Discovery uses the API tokens. Clone, Fetch and Pull use the system Git credentials. With `ssh`, load the appropriate key into your agent. With `https`, configure a Git credential helper that works without an interactive prompt.
 

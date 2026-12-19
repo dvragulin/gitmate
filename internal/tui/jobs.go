@@ -24,7 +24,7 @@ func jobFailed(op domain.Operation) bool {
 func (m model) progressTitle(width int) string {
 	active, failed := 0, 0
 	for _, op := range m.snapshot.Operations {
-		if op.Kind == "discovery" {
+		if op.Kind == "discovery" && !activeJob(op) {
 			continue
 		}
 		if activeJob(op) {
@@ -58,7 +58,7 @@ func (m model) progressTitle(width int) string {
 func (m model) progressRows() ([]domain.Operation, int) {
 	var running, queued, history []domain.Operation
 	for _, op := range m.snapshot.Operations {
-		if op.Kind == "discovery" || m.progressTab == failedJobs && !jobFailed(op) {
+		if op.Kind == "discovery" && !activeJob(op) || m.progressTab == failedJobs && !jobFailed(op) {
 			continue
 		}
 		switch op.Status {
@@ -82,6 +82,11 @@ func retryable(op domain.Operation) bool {
 }
 
 func (m *model) pinProgressRow() {
+	if m.progressID == 0 && m.progressTab == recentJobs && m.request.kind != "" {
+		if op := m.primaryOperation(); op.Kind == m.request.kind && op.Key == m.request.key {
+			m.progressID = op.ID
+		}
+	}
 	rows, i := m.progressRows()
 	m.progressID = 0
 	if len(rows) > 0 {

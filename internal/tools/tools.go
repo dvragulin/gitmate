@@ -53,7 +53,7 @@ func (t Tools) Command(ctx context.Context, name, path, address string) (*exec.C
 	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Env = git.Environment(t.TokenEnvs)
-	if name == "lazygit" {
+	if name == "lazygit" || name == "terminal" || name == "editor" {
 		cmd.Dir = path
 	}
 	if name == "clipboard" {

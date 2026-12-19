@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -17,6 +18,9 @@ type gitRequest struct {
 	kind, pending string
 	target        string
 	count         int
+	tracked       map[domain.Key]int64
+	done          int
+	running       bool
 	submitted     bool
 	key           domain.Key
 	generation    int
@@ -51,7 +55,16 @@ func (m *model) submitOperation(kind string, keys []domain.Key, submit func() er
 		return nil
 	}
 	req := gitRequest{kind: kind, key: keys[0], generation: m.request.generation + 1, at: time.Now()}
+	if len(keys) > 1 {
+		req.tracked = make(map[domain.Key]int64, len(keys))
+		for _, k := range keys {
+			req.tracked[k] = 0
+		}
+	}
 	for _, op := range m.snapshot.Operations {
+		if _, ok := req.tracked[op.Key]; ok && op.Kind == kind && activeJob(op) {
+			req.tracked[op.Key] = op.ID
+		}
 		req.after = max(req.after, op.ID)
 		if op.Key == req.key && op.Kind == kind && activeJob(op) {
 			req.existing = op.ID
@@ -71,6 +84,53 @@ func (m *model) submitOperation(kind string, keys []domain.Key, submit func() er
 	return func() tea.Msg {
 		return submittedMsg{generation: req.generation, clearKeys: selected, err: submit()}
 	}
+}
+
+// Match only the submitted repositories. Background Fetch jobs from other
+// projects must not change the denominator or advance this request.
+func (m *model) updateBatchProgress() {
+	r := &m.request
+	if !r.submitted || len(r.tracked) == 0 || r.kind == "" {
+		return
+	}
+	for _, op := range m.snapshot.Operations {
+		if id, ok := r.tracked[op.Key]; ok && id == 0 && op.Kind == r.kind && op.ID > r.after {
+			r.tracked[op.Key] = op.ID
+		}
+	}
+	r.running = false
+	for k, id := range r.tracked {
+		row := m.row(k)
+		if row == nil || row.Operation == nil {
+			continue
+		}
+		op := row.Operation
+		if id == 0 && op.Kind == r.kind && op.ID > r.after {
+			id = op.ID
+			r.tracked[k] = id
+		}
+		if id == 0 || op.ID < id {
+			continue
+		}
+		if op.ID == id && activeJob(*op) {
+			r.running = true
+			continue
+		}
+		r.done++
+		delete(r.tracked, k)
+	}
+	if !r.running {
+		r.tracked = nil
+	}
+}
+
+func (m model) batchProgress(width int) string {
+	p, r := m.settings.palette, m.request
+	count := fmt.Sprintf("%d/%d", r.done, r.count)
+	label := clipped(m.tr(operationName(r.kind)), max(1, width-len(count)-6))
+	cells := max(1, width-ansi.StringWidth(label)-len(count)-4)
+	fill := cells * r.done / r.count
+	return " " + p.body.Render(label+"  ") + p.running.Render(strings.Repeat("━", fill)) + p.menu.Render(strings.Repeat("─", cells-fill)+"  ") + p.body.Render(count)
 }
 
 func (m *model) clearSubmitted(keys []domain.Key) {
@@ -219,14 +279,17 @@ func (m model) progressDetail(op domain.Operation) string {
 func (m model) progressLines(width, budget int) []string {
 	// One operation per row. Long details belong to the queue and notices.
 	w := max(1, width-4)
-	stateWidth := min(12, max(9, w/4))
-	operationWidth := min(14, max(9, w/4))
+	stateWidth := min(12, max(min(9, w/3), w/4))
+	operationWidth := min(14, max(min(9, w/3), w/4))
 	projectWidth := max(1, w-stateWidth-operationWidth-2)
 	p := m.settings.palette
 	row := func(state, operation, project string, style lipgloss.Style) string {
 		return style.Render(" "+pad(state, stateWidth)) + p.body.Bold(true).Render(" "+pad(operation, operationWidth)) + p.body.Render(" "+pad(project, projectWidth))
 	}
 	var lines []string
+	if budget >= 4 && m.progressTab != failedJobs && m.request.running && m.request.count > 1 {
+		lines = append(lines, m.batchProgress(w))
+	}
 	if budget > 1 {
 		lines = append(lines, p.dashboardLabel.Bold(true).Render(" "+pad(m.tr("State"), stateWidth)+" "+pad(m.tr("Operation"), operationWidth)+" "+pad(m.tr("Project"), projectWidth)))
 	}
@@ -246,6 +309,12 @@ func (m model) progressLines(width, budget int) []string {
 		target := m.operationTarget(op)
 		if r := m.row(op.Key); r != nil {
 			target = r.NamespacePath
+		}
+		if op.Kind == "discovery" {
+			target = op.Instance
+			if op.Progress != "" && projectWidth > len(target)+6 {
+				target += " · " + op.Progress
+			}
 		}
 		if target == "" {
 			target = "—"

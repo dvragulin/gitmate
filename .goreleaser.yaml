@@ -1,0 +1,55 @@
+version: 2
+project_name: gitmate
+force_token: github
+
+builds:
+  - main: ./cmd/gitmate
+    binary: gitmate
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -mod=readonly]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    files: [LICENSE, README.md, README.ru.md]
+
+source:
+  enabled: true
+  name_template: "gitmate_{{ .Version }}_source"
+  prefix_template: "gitmate-{{ .Version }}/"
+
+nfpms:
+  - package_name: gitmate
+    homepage: https://github.com/dvragulin/gitmate
+    maintainer: Dmitry Ragulin <dvragulin@gmail.com>
+    description: Terminal interface for managing GitLab and GitHub repositories
+    license: MIT
+    section: vcs
+    formats: [deb, archlinux]
+    dependencies: [git]
+    archlinux:
+      packager: Dmitry Ragulin <dvragulin@gmail.com>
+    contents:
+      - src: LICENSE
+        dst: /usr/share/licenses/gitmate/LICENSE
+
+homebrew_casks:
+  - name: gitmate
+    repository:
+      owner: dvragulin
+      name: gitmate
+    skip_upload: true
+    homepage: https://github.com/dvragulin/gitmate
+    description: Terminal interface for managing GitLab and GitHub repositories
+    binaries: [gitmate]
+    dependencies:
+      - formula: git
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "0.0.0-dev.{{ .ShortCommit }}"

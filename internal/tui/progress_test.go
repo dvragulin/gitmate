@@ -182,10 +182,10 @@ func TestProgressPinsActiveAboveRecentManualResult(t *testing.T) {
 	}
 	m.focus, m.progressID = 4, 1
 	rows, index := m.progressRows()
-	if len(rows) != 5 || index != 4 {
+	if len(rows) != 6 || index != 5 {
 		t.Fatalf("wrong cursor or row count: %v %v", rows, index)
 	}
-	for i, id := range []int64{3, 2, 5, 6, 1} {
+	for i, id := range []int64{4, 3, 2, 5, 6, 1} {
 		if rows[i].ID != id {
 			t.Fatal(rows)
 		}
@@ -202,15 +202,15 @@ func TestProgressPinsActiveAboveRecentManualResult(t *testing.T) {
 			}
 		}
 	}
-	check(5, "State", "Fetch", "Delete", "Clone", "Assignment")
-	check(3, "State", "Fetch", "Assignment")
+	check(6, "State", "Discovery", "Fetch", "Delete", "Clone", "Assignment")
+	check(4, "State", "Discovery", "Fetch", "Assignment")
 	m.focus = 1
 	m.request.pending = "Submitting"
-	check(3, "State", "Fetch", "Delete")
-	check(5, "State", "Fetch", "Delete", "Clone", "Submitting")
+	check(4, "State", "Discovery", "Fetch", "Delete")
+	check(6, "State", "Discovery", "Fetch", "Delete", "Clone", "Submitting")
 	m.request.pending = ""
 	m.progressTab = activeJobs
-	check(4, "State", "Fetch", "Delete", "Clone")
+	check(5, "State", "Discovery", "Fetch", "Delete", "Clone")
 	m.progressTab = failedJobs
 	check(2, "State", "Assignment")
 }

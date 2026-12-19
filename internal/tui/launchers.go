@@ -1,12 +1,17 @@
 package tui
 
 import (
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 
 	"gitmate/internal/config"
 )
+
+func terminalEditor(tool config.Tool) bool {
+	return slices.Contains([]string{"vi", "vim", "nvim", "nano", "hx", "helix", "micro", "emacs", "kak"}, filepath.Base(tool.Command))
+}
 
 func launcherName(tool config.Tool) string {
 	if runtime.GOOS == "darwin" && tool.IsVSCodeCLI() {

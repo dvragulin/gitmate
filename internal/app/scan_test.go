@@ -28,6 +28,13 @@ func TestLocalScanDoesNotRequeueCheckedPaths(t *testing.T) {
 	core.cfg.Sync.Discovery.Enabled = false
 	core.Start()
 	wait(t, core, func(s Snapshot) bool { return s.LocalScan.Completed == 1 && s.Metrics[scheduler.Status].Active == 0 })
+	snapshot, err := core.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := projectRow(snapshot, checkout.Key); !row.Checking || row.Status("missing") || !row.Repo.Present {
+		t.Fatal("lost cached checkout during initial scan")
+	}
 	blockOther, err := core.scheduler.Hold(other.Key)
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +45,9 @@ func TestLocalScanDoesNotRequeueCheckedPaths(t *testing.T) {
 		s, err := core.Snapshot()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if s.RowsVersion != snapshot.RowsVersion || &s.Rows[0] != &snapshot.Rows[0] {
+			t.Fatal("unchanged snapshot rebuilt the catalog")
 		}
 		if s.LocalScan != (ScanProgress{Startup: true, Completed: 1, Total: 2}) || s.Metrics[scheduler.Status].Pending != 1 {
 			t.Fatalf("requeued a checked path: %+v %+v", s.LocalScan, s.Metrics)

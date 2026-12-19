@@ -60,7 +60,7 @@ func (w *Workspace) deleteTarget(key domain.Key) (DeleteTarget, error) {
 		return DeleteTarget{}, fmt.Errorf("checkout missing: %s", path)
 	}
 	if collision(path, w.paths.Dir) {
-		return DeleteTarget{}, errors.New("checkout overlaps the Gitmate configuration directory")
+		return DeleteTarget{}, errors.New("checkout overlaps the GitMate configuration directory")
 	}
 	for _, journal := range []string{w.cloneJournal(key), w.deleteJournal(key)} {
 		if _, err := os.Lstat(journal); err == nil {

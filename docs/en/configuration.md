@@ -1,16 +1,16 @@
 # Configuration
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/configuration.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/configuration.md)
 
 Run `./bin/gitmate init` from the repository root to locate `config.yaml`. The default directory is `~/.config/gitmate`. Set `XDG_CONFIG_HOME` to an absolute path to use `$XDG_CONFIG_HOME/gitmate` instead. Use the same environment for every command.
 
-Start with the [minimal working file](getting-started.md) or the [full example](../../configs/config.example.yaml). Close Gitmate before editing. Merge the sections below into your file, keeping each key unique. Run `./bin/gitmate check-config` and restart. This validates local settings only.
+Start with the [minimal working file](getting-started.md) or the [full example](../../configs/config.example.yaml). Close GitMate before editing. Merge the sections below into your file, keeping each key unique. Run `./bin/gitmate check-config` and restart. This validates local settings only.
 
 ## Sources and paths
 
-- `version: 1` is the configuration schema. Set `workspace.root` to the parent directory for checkouts. Each entry in `workspace.categories` is a single folder name. Manage existing categories through `:categories` so Gitmate can plan moves.
+- `version: 1` is the configuration schema. Set `workspace.root` to the parent directory for checkouts. Each entry in `workspace.categories` is a single folder name. Manage existing categories through `:categories` so GitMate can plan moves.
 - Each entry in `gitlab.instances` or `github.instances` needs a stable `name` unique across both providers, ignoring case. Assignments use this name and the numeric project ID. Renaming a source breaks the association.
-- For GitLab, set `url` to the server base, such as `https://gitlab.example.com`. Gitmate requests projects and groups visible to the token.
+- For GitLab, set `url` to the server base, such as `https://gitlab.example.com`. GitMate requests projects and groups visible to the token.
 - For GitHub, the default API base is `https://api.github.com`. For Enterprise, supply the API base. Discovery requests repositories you own or can access through organization membership (`owner,organization_member`).
 - API URLs require HTTPS. Plain HTTP is allowed only with a literal loopback IP for local development.
 - Set `token_env` to the **name** of an exported variable. Keep secrets out of YAML and URLs. `clone_protocol` defaults to `ssh`. Use `https` for a Git credential helper.
@@ -45,7 +45,7 @@ tools:
     args: ["-a", "iTerm", "{path}"]
 ```
 
-On Linux, use `command: code` with `args: ["{path}"]` for VS Code. Configure `file_manager` and `browser` with an installed opener such as `xdg-open` and arguments `["{path}"]` and `["{url}"]` respectively. Each argument goes directly to the program. The clipboard command receives the path on standard input.
+On Linux, GitMate uses `xdg-open` for URLs and directories and prefers `wl-copy` on Wayland or `xclip` on X11. Editor detection checks `code`, `VISUAL`, `EDITOR`, `nvim`, `vim` and `vi` in order. Environment values must be executable names or paths without arguments. Explicit YAML settings take precedence.
 
 ## Local files
 
@@ -58,4 +58,4 @@ On Linux, use `command: code` with `args: ["{path}"]` for VS Code. Configure `fi
 | `logs/gitmate.log` | Rotating log, by default `info`, 10 MB per file and three backups |
 | `gitmate.lock` | Prevents two processes from using the same configuration directory |
 
-Back up this directory with Gitmate closed. Back up the checkout folders separately.
+Back up this directory with GitMate closed. Back up the checkout folders separately.

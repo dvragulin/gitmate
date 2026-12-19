@@ -104,8 +104,23 @@ func overlay(lines, box []string, x, y, width int) {
 	}
 }
 
+func (m model) menuLayout(available int) (int, int) {
+	w, h := min(m.width-2, 76), min(available, 17)
+	if m.popup.view != "" {
+		h = min(h, len(m.menuItems())+3)
+	} else if fields := settingPages[m.popup.page].fields; fields != nil {
+		h = min(available, max(11, len(fields)+5))
+	}
+	return w, h
+}
+
 func (m model) overlays(lines []string) {
 	p := m.settings.palette
+	if m.dialog.centered() || m.searchWindow() || m.popup != nil {
+		for i, line := range lines {
+			lines[i] = p.menu.Faint(true).Render(ansi.Strip(line))
+		}
+	}
 	if m.dialog != nil && (m.dialog.kind == "actions-menu" || m.dialog.kind == "sort") {
 		m.actionOverlay(lines)
 		return
@@ -128,11 +143,7 @@ func (m model) overlays(lines []string) {
 		title := m.tr("Command")
 		var rows []string
 		if m.popup != nil {
-			if m.popup.view != "" {
-				h = min(h, len(m.menuItems())+3)
-			} else if fields := settingPages[m.popup.page].fields; fields != nil {
-				h = min(len(lines), max(11, len(fields)+5))
-			}
+			w, h = m.menuLayout(len(lines))
 			title, rows = m.menuLines(w-2, h-2)
 		} else {
 			if m.mode == "help" {
@@ -234,18 +245,20 @@ func (m model) confirmationOverlay(screen []string) {
 		right = fmt.Sprintf(" %d/%d ", start+h-3, len(content))
 	}
 	box := renderPanel(accent.Render(" "+d.title+" "), p.menu.Render(right), rows, w, h, p.promptCommandBorder, p.body)
+	m.scrollbar(box, 1, h-3, len(content), start)
 	overlay(screen, box, (m.width-w)/2, min(len(screen)-h, (m.height-h)/2), m.width)
 }
 
 // Grow to the available height before splitting long menus into columns.
 // Page through the remaining items on small terminals and with many aliases.
-func (m model) suggestionLayout(items []suggestion, available int) (int, int, []string, string) {
-	p := m.settings.palette
+type suggestionGrid struct{ width, height, cols, start, index, keyWidth, count int }
+
+func (m model) suggestionGrid(items []suggestion, available int) suggestionGrid {
 	maxWidth := m.width - 2
 	width := min(maxWidth, 76)
-	capacity := available - 2
+	capacity := max(1, available-2)
 	if len(items) == 0 {
-		return width, 3, []string{p.menu.Render("  " + m.tr("No matching entries"))}, ""
+		return suggestionGrid{width: width, height: 1, cols: 1}
 	}
 	count, index, keyWidth := 0, 0, 8
 	for i, item := range items {
@@ -273,6 +286,17 @@ func (m model) suggestionLayout(items []suggestion, available int) (int, int, []
 	height := min(capacity, (len(items)+cols-1)/cols)
 	span := height * cols
 	start := index / span * span
+	return suggestionGrid{width, height, cols, start, index, keyWidth, count}
+}
+
+func (m model) suggestionLayout(items []suggestion, available int) (int, int, []string, string) {
+	p := m.settings.palette
+	g := m.suggestionGrid(items, available)
+	if len(items) == 0 {
+		return g.width, 3, []string{p.menu.Render("  " + m.tr("No matching entries"))}, ""
+	}
+	width, height, cols, start, index, keyWidth, count := g.width, g.height, g.cols, g.start, g.index, g.keyWidth, g.count
+	span := height * cols
 	right := ""
 	if span < len(items) {
 		right = p.menu.Render(fmt.Sprintf(" %d/%d ", min(count, m.suggestionCursor+1), count))

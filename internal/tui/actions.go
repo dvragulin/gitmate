@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"gitmate/internal/domain"
 
@@ -39,15 +40,6 @@ func (m model) repositoryActions() []actionItem {
 			add("p", "Pull", pull)
 			add("s", "Sync", local)
 			add("P", "Prune origin", local)
-		}
-		if count := local + m.stats.ready["missing"]; count > 0 {
-			label := "Delete local folders"
-			if local == 0 {
-				label = "Forget missing checkouts"
-			}
-			add("d", label, count)
-		}
-		if local > 0 {
 			group("Branches")
 			add("m", "Switch to default branch", local)
 			add("b", "Switch branch", local)
@@ -78,6 +70,14 @@ func (m model) repositoryActions() []actionItem {
 			add("y", "Copy path", -1)
 		}
 	}
+	if count := local + m.stats.ready["missing"]; count > 0 {
+		group("Danger zone")
+		label := "Delete local folders"
+		if local == 0 {
+			label = "Forget missing checkouts"
+		}
+		add("d", label, count)
+	}
 	group("Selection")
 	if n > 0 {
 		add("C", "Clear selection", n)
@@ -89,8 +89,15 @@ func (m model) repositoryActions() []actionItem {
 
 func (m *model) openActions() {
 	items := m.repositoryActions()
-	i := slices.IndexFunc(items, func(item actionItem) bool { return item.key != "" && item.count != 0 })
-	m.dialog = &dialog{kind: "actions-menu", title: m.tr("Actions") + " · " + m.trf("Selected: %d", len(m.selected)), actions: items, keys: m.keys(), targetID: m.current().id, cursor: max(0, i)}
+	unavailable := map[string]bool{}
+	if m.core != nil {
+		for key, tool := range map[string]string{"l": "lazygit", "e": "editor", "t": "terminal", "o": "file_manager", "B": "browser", "y": "clipboard"} {
+			unavailable[key] = !m.core.ToolAvailable(tool)
+		}
+		unavailable["Y"] = unavailable["y"]
+	}
+	i := slices.IndexFunc(items, func(item actionItem) bool { return item.key != "" && item.count != 0 && !unavailable[item.key] })
+	m.dialog = &dialog{kind: "actions-menu", title: m.tr("Actions") + " · " + m.trf("Selected: %d", len(m.selected)), actions: items, allActions: items, unavailable: unavailable, keys: m.keys(), targetID: m.current().id, cursor: max(0, i)}
 }
 
 var sortFields = []string{"Project", "Source", "Category", "State", "Branch", "Commits behind", "Last fetch", "Last activity", "Visibility", "Local path"}
@@ -115,19 +122,74 @@ func (d *dialog) centered() bool {
 	return d != nil && (d.kind == "branches" || d.kind == "pull" || d.kind == "delete" || d.kind == "batch" || d.kind == "actions-menu" || d.kind == "sort")
 }
 
+func (m *model) moveAction(key string) tea.Cmd {
+	d := m.dialog
+	if len(d.actions) == 0 {
+		return nil
+	}
+	next := moveOffset(key, d.cursor, len(d.actions), 1)
+	if key == "pgup" || key == "pgdown" {
+		step := max(1, m.height-footerHeight-3)
+		if key == "pgup" {
+			step = -step
+		}
+		next = max(0, min(len(d.actions)-1, d.cursor+step))
+	}
+	if d.kind != "sort" && d.actions[next].key == "" {
+		if next == 0 || next > d.cursor {
+			next++
+		} else {
+			next--
+		}
+	}
+	d.cursor = next
+	return nil
+}
+
 func (m *model) actionKey(key string) tea.Cmd {
 	d := m.dialog
-	if key == "up" || key == "down" || key == "k" || key == "j" || key == "home" || key == "end" || key == "pgdown" || key == "pgup" {
-		next := moveOffset(key, d.cursor, len(d.actions), 1)
-		if d.kind != "sort" && d.actions[next].key == "" {
-			if next == 0 || next > d.cursor {
-				next++
-			} else {
-				next--
-			}
+	if d.kind == "actions-menu" {
+		if !d.filtering && key == "/" {
+			d.filtering = true
+			return nil
 		}
-		d.cursor = next
+		if d.filtering && key != "enter" {
+			switch {
+			case key == "backspace":
+				if r := []rune(d.filter); len(r) > 0 {
+					d.filter = string(r[:len(r)-1])
+				}
+			case len([]rune(key)) == 1:
+				if len(d.filter) < 128 {
+					d.filter += key
+				}
+			default:
+				return m.moveAction(key)
+			}
+			d.actions = nil
+			var group actionItem
+			for _, item := range d.allActions {
+				if item.key == "" {
+					group = item
+					continue
+				}
+				if strings.Contains(strings.ToLower(item.name+" "+m.tr(item.name)), strings.ToLower(d.filter)) {
+					if group.name != "" {
+						d.actions = append(d.actions, group)
+						group = actionItem{}
+					}
+					d.actions = append(d.actions, item)
+				}
+			}
+			d.cursor = 1
+			return nil
+		}
+	}
+	if len(d.actions) == 0 {
 		return nil
+	}
+	if key == "up" || key == "down" || key == "k" || key == "j" || key == "home" || key == "end" || key == "pgdown" || key == "pgup" {
+		return m.moveAction(key)
 	}
 	if d.kind == "sort" {
 		if key == "enter" || key == " " {
@@ -153,10 +215,15 @@ func (m *model) actionKey(key string) tea.Cmd {
 		d.cursor = index
 	}
 	item := d.actions[d.cursor]
-	if item.count == 0 {
+	if m.demo && item.key != " " && item.key != "C" {
+		m.dialog = nil
+		m.readOnly()
 		return nil
 	}
-	if d.targetID != m.current().id || len(d.keys) != len(m.selected) || slices.ContainsFunc(d.keys, func(k domain.Key) bool { return !m.selected[k] || m.row(k) == nil }) || !slices.Equal(d.actions, m.repositoryActions()) {
+	if item.count == 0 || d.unavailable[item.key] {
+		return nil
+	}
+	if d.targetID != m.current().id || len(d.keys) != len(m.selected) || slices.ContainsFunc(d.keys, func(k domain.Key) bool { return !m.selected[k] || m.row(k) == nil }) || !slices.Equal(d.allActions, m.repositoryActions()) {
 		m.openActions()
 		return nil
 	}
@@ -192,11 +259,19 @@ func (m *model) actionKey(key string) tea.Cmd {
 	return m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(item.key)})
 }
 
+func (m model) actionLayout(height int) (int, int, int) {
+	d := m.dialog
+	h := min(max(3, len(d.actions)+2), height)
+	return min(56, m.width-2), h, max(0, min(len(d.actions)-h+2, d.cursor-h+3))
+}
+
 func (m model) actionOverlay(screen []string) {
 	d, p := m.dialog, m.settings.palette
-	w, h := min(56, m.width-2), min(len(d.actions)+2, len(screen))
-	start := max(0, d.cursor-h+3)
+	w, h, start := m.actionLayout(len(screen))
 	var rows []string
+	if len(d.actions) == 0 {
+		rows = []string{p.menu.Render(" " + m.tr("No matching entries"))}
+	}
 	for i := start; i < min(start+h-2, len(d.actions)); i++ {
 		item := d.actions[i]
 		name := item.name
@@ -212,21 +287,35 @@ func (m model) actionOverlay(screen []string) {
 			name = "  " + pad(key, 6) + m.tr(name)
 		}
 		count := ""
-		if item.count >= 0 {
-			count = fmt.Sprintf(" (%d)", item.count)
+		if d.unavailable[item.key] {
+			count = " " + m.tr("Not installed")
+		} else if item.count >= 0 && item.count < len(d.keys) {
+			count = fmt.Sprintf(" %d/%d", item.count, len(d.keys))
 		}
 		style := p.body
 		if item.key == "u" && m.stats.ready["upstream"] > 0 {
 			style = p.warning
 		}
+		if item.key == "d" {
+			style = p.failure
+		}
 		if i == d.cursor {
 			style = p.cursor
 		}
-		if item.count == 0 {
+		if item.count == 0 || d.unavailable[item.key] {
 			style = style.Faint(true)
 		}
 		rows = append(rows, style.Render(" "+pad(name, w-4-ansi.StringWidth(count))+count+" "))
 	}
-	box := renderPanel(p.highlight.Render(" "+d.title+" "), "", rows, w, h, p.promptCommandBorder, p.body)
+	title := d.title
+	if d.filtering {
+		title = m.tr("Actions") + " / " + d.filter + "▏"
+	}
+	reason := ""
+	if len(d.actions) > 0 && d.actions[d.cursor].count == 0 {
+		reason = " " + m.tr("No eligible repositories") + " "
+	}
+	box := renderPanel(p.highlight.Render(" "+title+" "), p.menu.Render(reason), rows, w, h, p.promptCommandBorder, p.body)
+	m.scrollbar(box, 1, h-2, len(d.actions), start)
 	overlay(screen, box, (m.width-w)/2, (len(screen)-h)/2, m.width)
 }

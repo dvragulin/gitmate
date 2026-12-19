@@ -98,6 +98,13 @@ func (m *model) commonRoots(keys []domain.Key) []string {
 
 func (m *model) dialogKey(key string) tea.Cmd {
 	d := m.dialog
+	if key == "esc" && d.filtering {
+		d.filtering = false
+		d.filter = ""
+		d.actions = d.allActions
+		d.cursor = 1
+		return nil
+	}
 	if key == "esc" || d.kind == "confirm" && key == "n" {
 		m.dialog = nil
 		return nil

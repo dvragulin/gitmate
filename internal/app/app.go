@@ -41,7 +41,11 @@ type App struct {
 	recovery   []workspace.Recovery
 
 	assignmentChanges chan struct{}
+	snapshotMu        sync.Mutex
+	cachedRows        rowCache
 	scanMu            sync.Mutex
+	unchecked         map[domain.Key]bool
+	started           time.Time
 	localScan         ScanProgress
 }
 
@@ -139,12 +143,15 @@ func (a *App) Close() error {
 }
 
 func (a *App) Start() {
+	a.scanMu.Lock()
+	a.started = time.Now()
+	a.scanMu.Unlock()
 	a.startLocalScan(true)
-	if c := a.cfg.Sync.Discovery; c.Enabled {
-		if c.OnStartup {
-			_ = a.Discover(false)
+	if a.cfg.Sync.Discovery.Enabled {
+		for _, source := range a.cfg.Sources() {
+			a.background.Add(1)
+			go a.scheduleDiscovery(source)
 		}
-		a.repeat(c.Interval, func() { _ = a.Discover(false) })
 	}
 	if c := a.cfg.Sync.Status; c.Enabled {
 		a.repeat(c.Interval, a.refreshAll)
@@ -181,9 +188,43 @@ func (a *App) repeat(interval time.Duration, run func()) {
 	}()
 }
 
+// A manual refresh can move the deadline forward while the timer sleeps.
+// Recheck the stored timestamp on wake, without polling the entire catalog.
+func (a *App) scheduleDiscovery(source config.Source) {
+	defer a.background.Done()
+	period := a.cfg.Sync.Discovery
+	for startup := true; a.ctx.Err() == nil; startup = false {
+		anchor, err := a.store.DiscoveryAnchor(a.ctx, source.Name)
+		delay := period.Interval
+		if err == nil {
+			if !anchor.IsZero() {
+				delay = time.Until(anchor.Add(period.Interval))
+			}
+			if (startup && period.OnStartup) || (!startup && anchor.IsZero()) || delay <= 0 {
+				err = a.discover([]config.Source{source}, false)
+				// Never spin on a failed submission or a refresh still in flight.
+				delay = period.Interval
+			}
+		}
+		if err != nil && a.ctx.Err() == nil {
+			a.log.Warn("cannot schedule discovery", "instance", source.Name, "error", a.redact(err.Error()))
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-a.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
 func (a *App) Discover(manual bool) error {
+	return a.discover(a.cfg.Sources(), manual)
+}
+
+func (a *App) discover(sources []config.Source, manual bool) error {
 	var failures []error
-	sources := a.cfg.Sources()
 	for _, inst := range sources {
 		load := discovery.Catalog
 		if inst.Provider == config.GitHubProvider {
@@ -295,24 +336,31 @@ func (a *App) startLocalScan(startup bool) {
 		return
 	}
 	_, assignments, _ := a.workspace.Snapshot()
+	if startup {
+		a.unchecked = make(map[domain.Key]bool, len(assignments))
+		for k := range assignments {
+			a.unchecked[k] = true
+		}
+	}
 	a.localScan = ScanProgress{Startup: startup && len(assignments) > 0, Total: len(assignments)}
 	a.scanMu.Unlock()
 
 	for key := range assignments {
 		err := a.queueRepo(scheduler.Status, "scan", key, false, false, func(ctx context.Context, _ int64) error {
-			defer a.finishScanPath()
+			defer a.finishScanPath(key)
 			return a.refreshNow(ctx, key)
 		})
 		if err != nil {
 			// A rejected job will never call its completion handler.
-			a.finishScanPath()
+			a.finishScanPath(key)
 		}
 	}
 }
 
-func (a *App) finishScanPath() {
+func (a *App) finishScanPath(key domain.Key) {
 	a.scanMu.Lock()
 	defer a.scanMu.Unlock()
+	delete(a.unchecked, key)
 	a.localScan.Completed++
 	if a.localScan.Completed == a.localScan.Total {
 		a.localScan = ScanProgress{}
@@ -440,7 +488,26 @@ func (a *App) Clone(keys []domain.Key) error {
 	})
 }
 
+var errFetchPaused = errors.New("connection error: Fetch paused until Discovery succeeds")
+
+// Check each source once per submission, even for large selections.
+func (a *App) fetchGate() func(string) error {
+	checked := make(map[string]error)
+	return func(source string) error {
+		if err, ok := checked[source]; ok {
+			return err
+		}
+		paused, err := a.store.FetchPaused(a.ctx, source)
+		if paused {
+			err = errFetchPaused
+		}
+		checked[source] = err
+		return err
+	}
+}
+
 func (a *App) Fetch(keys []domain.Key, manual bool) error {
+	check := a.fetchGate()
 	return a.submitKeys(keys, func(key domain.Key) error {
 		assignment, ok := a.workspace.Get(key)
 		if !ok {
@@ -451,6 +518,12 @@ func (a *App) Fetch(keys []domain.Key, manual bool) error {
 		}
 		if !manual && !assignment.Managed {
 			return nil
+		}
+		if err := check(key.Instance); err != nil {
+			if !manual && errors.Is(err, errFetchPaused) {
+				return nil
+			}
+			return err
 		}
 		return a.queueRepo(scheduler.Fetch, "fetch", key, manual, true, func(ctx context.Context, id int64) error {
 			path, _, err := a.local(ctx, key)
@@ -468,6 +541,14 @@ func (a *App) Fetch(keys []domain.Key, manual bool) error {
 }
 
 func (a *App) fetchNow(ctx context.Context, key domain.Key, path string, id int64) error {
+	// Discovery may have failed while this job was waiting for a worker.
+	paused, err := a.store.FetchPaused(ctx, key.Instance)
+	if err != nil {
+		return err
+	}
+	if paused {
+		return fmt.Errorf("%w: %w", errFetchPaused, context.Canceled)
+	}
 	repo, err := a.store.Repo(ctx, key)
 	if err != nil {
 		return err
@@ -508,6 +589,9 @@ func updateFetch(repo *domain.Repository, err error, now time.Time, interval tim
 func (a *App) fetchDue() {
 	due, err := a.store.Due(a.ctx, time.Now())
 	if err == nil {
+		a.scanMu.Lock()
+		due = slices.DeleteFunc(due, func(k domain.Key) bool { return a.unchecked[k] })
+		a.scanMu.Unlock()
 		err = a.Fetch(due, false)
 	}
 	if err != nil && a.ctx.Err() == nil {
@@ -620,13 +704,15 @@ func (a *App) Commit(plan workspace.Plan, cloneAfter []domain.Key) error {
 		}})
 }
 
-func (a *App) Preview(key domain.Key, tab string) (string, error) {
+func (a *App) Preview(parent context.Context, key domain.Key, tab string) (string, error) {
 	release, err := a.scheduler.Hold(key)
 	if err != nil {
 		return "", err
 	}
 	defer release()
-	ctx, cancel := context.WithTimeout(a.ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
+	stop := context.AfterFunc(a.ctx, cancel)
+	defer stop()
 	defer cancel()
 	path, _, err := a.local(ctx, key)
 	if err != nil {

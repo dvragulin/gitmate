@@ -18,6 +18,7 @@ import (
 )
 
 type Settings struct {
+	stamps  map[string]fileStamp
 	Version string
 	ui      config.UI
 	dir     string
@@ -83,6 +84,7 @@ func LoadSettings(dir string, ui config.UI) Settings {
 	if len(issues) > 0 {
 		s.warning = issues[0].Error()
 	}
+	s.trackFiles()
 	return s
 }
 
@@ -200,7 +202,7 @@ func loadSkin(dir, name string) (string, palette, error) {
 	if data, err := themes.Files.ReadFile(name + ".yaml"); err == nil {
 		return nativeTheme(name, data)
 	}
-	return "", palette{}, fmt.Errorf("skin %q was not found in the GItmate or K9s skin directories", name)
+	return "", palette{}, fmt.Errorf("skin %q was not found in the GitMate or K9s skin directories", name)
 }
 
 func nativeTheme(name string, data []byte) (string, palette, error) {
@@ -234,4 +236,51 @@ func normalizeShortcut(shortcut string) string {
 		return shortcut
 	}
 	return strings.ToLower(shortcut)
+}
+
+// Watch metadata only. Reparse YAML only when a file appears, disappears or changes.
+type fileStamp struct{ modified, size int64 }
+
+func stampFile(path string) fileStamp {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{info.ModTime().UnixNano(), info.Size()}
+}
+func (s *Settings) trackFiles() {
+	if !s.ui.Reactive || s.dir == "" {
+		return
+	}
+	s.stamps = map[string]fileStamp{}
+	watch := func(path string) { s.stamps[path] = stampFile(path) }
+	for _, name := range []string{"views.yaml", "hotkeys.yaml", "aliases.yaml"} {
+		watch(filepath.Join(s.dir, name))
+	}
+	name := s.ui.Skin
+	if name == "auto" {
+		name = s.theme
+	}
+	if config.ValidSegment(name) {
+		for _, folder := range []string{"skins", "themes"} {
+			watch(filepath.Join(s.dir, folder, name+".yaml"))
+		}
+	}
+	for _, root := range k9sDirs() {
+		if s.ui.Skin == "auto" {
+			watch(filepath.Join(root, "config.yaml"))
+		}
+		if config.ValidSegment(name) {
+			watch(filepath.Join(root, "skins", name+".yaml"))
+			watch(filepath.Join(root, name+".yaml"))
+		}
+	}
+}
+func (s Settings) changed() bool {
+	for name, stamp := range s.stamps {
+		if stamp != stampFile(name) {
+			return true
+		}
+	}
+	return false
 }

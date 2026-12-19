@@ -51,6 +51,10 @@ func (m *model) command(raw string) tea.Cmd {
 	}
 	switch {
 	case name == "settings" || name == "columns":
+		if m.demo {
+			m.readOnly()
+			return nil
+		}
 		m.openMenu(name)
 	case commandView(name):
 		if name == "selected" && arg == "" {

@@ -31,7 +31,7 @@ func (m model) tabLayout(width int) tabLine {
 		counts, modes, essential bool
 	}
 	for _, f := range []format{
-		{divider: " · ", counts: true, modes: true},
+		{divider: "   ", counts: true, modes: true},
 		{divider: " ", counts: true, modes: true},
 		{divider: " ", modes: true},
 		{divider: " "},
@@ -61,14 +61,25 @@ func (m model) tabLayout(width int) tabLine {
 				name = "GitLab"
 			}
 			name = m.tr(name)
-			if f.counts && len(tabs) > 1 {
-				name += fmt.Sprintf(" %d", m.tabCounts[tab])
-			}
-			style := p.title
+			style := p.menu
 			if tab == m.view {
 				style = p.highlight.Bold(true)
 			}
-			add(tab, style.Render(name), f.divider)
+			label := style.Render(name)
+			if f.counts && len(tabs) > 1 {
+				count := m.tabCounts[tab]
+				tint := p.menu
+				switch {
+				case tab == m.view:
+					tint = p.highlight
+				case count > 0 && tab == "issues":
+					tint = p.failure
+				case count > 0 && tab == "outdated":
+					tint = p.behind
+				}
+				label += tint.Render(fmt.Sprintf(" %d", count))
+			}
+			add(tab, label, f.divider)
 		}
 		if f.modes {
 			tree, list := p.title.Render(m.tr("Tree")), p.title.Render(m.tr("List"))

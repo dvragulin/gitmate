@@ -1,4 +1,4 @@
-// Package themes holds the built-in Gitmate palettes.
+// Package themes holds the built-in GitMate palettes.
 package themes
 
 import "embed"

@@ -2,7 +2,7 @@
 
 [English](README.md) · **Русский**
 
-Gitmate включает в сборку темы из YAML-файлов этой папки. В основе тем лежат палитры Alacritty. Для курсора, выделенных строк и подписей в каталоге подобраны отдельные оттенки.
+GitMate включает в сборку темы из YAML-файлов этой папки. В основе тем лежат палитры Alacritty. Для курсора, выделенных строк и подписей в каталоге подобраны отдельные оттенки.
 
 - [Catppuccin Mocha](https://github.com/alacritty/alacritty-theme/blob/master/themes/catppuccin_mocha.toml)
 - [Dracula](https://github.com/alacritty/alacritty-theme/blob/master/themes/dracula.toml)

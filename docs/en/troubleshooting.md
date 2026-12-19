@@ -1,12 +1,12 @@
 # Troubleshooting
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/troubleshooting.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/troubleshooting.md)
 
 ## Empty catalog or missing project
 
 1. Open `:projects`. Clear the selection and any search with `Esc`. Check `:hidden` and the archive toggle `H`.
-2. Press `r` in **[1]**. Discovery is off at startup by default. Check `:instances` for the status of each configured source.
-3. Quit Gitmate and run `./bin/gitmate check-config` from the repository root. Check that the token variable is exported in the shell that launches Gitmate. For GitHub, check repository access and organization membership. See [Source configuration](configuration.md).
+2. Press `r` in **[1]**. By default, a new source waits one interval before its first automatic refresh. Check `:instances` for the status of each configured source.
+3. Quit GitMate and run `./bin/gitmate check-config` from the repository root. Check that the token variable is exported in the shell that launches GitMate. For GitHub, check repository access and organization membership. See [Source configuration](configuration.md).
 
 ## Clone or Fetch errors after successful discovery
 
@@ -24,7 +24,7 @@ After an authentication error, automatic Fetch pauses for that repository. Fix G
 
 ## Missing checkouts and blocked moves
 
-Check the assigned path in **[3]** and make sure the volume is mounted. Compare `origin` with the project URL. Gitmate checks ordinary clones under the workspace root. Linked worktrees, shared Git directories and conflicting destinations can prevent a move or deletion.
+Check the assigned path in **[3]** and make sure the volume is mounted. Compare `origin` with the project URL. GitMate checks ordinary clones under the workspace root. Linked worktrees, shared Git directories and conflicting destinations can prevent a move or deletion.
 
 If you intentionally removed the directory, select the missing managed checkout and press `d`. Confirm only after the dialog shows the expected missing path. **For an existing checkout, this deletes the folder on disk.** See [Workspace](workspace.md).
 
@@ -32,8 +32,8 @@ If startup reports `not a directory` for a path that exists, check for symlinks 
 
 ## Recovery after an interrupted operation
 
-Restart with the same configuration and workspace root. Gitmate checks the journals for interrupted moves, clones and deletions. It never resumes recursive deletion at startup. If recovery requests review, preserve the journal and remaining files, inspect the reported paths and check `:logs` before retrying.
+Restart with the same configuration and workspace root. GitMate checks the journals for interrupted moves, clones and deletions. It never resumes recursive deletion at startup. If recovery requests review, preserve the journal and remaining files, inspect the reported paths and check `:logs` before retrying.
 
-If the configuration is locked, close the other Gitmate process. The lock file can remain after a clean exit. Leave it in place.
+If the configuration is locked, close the other GitMate process. The lock file can remain after a clean exit. Leave it in place.
 
 For a bug report, include `./bin/gitmate --version`, the steps to reproduce and the relevant sanitized error from `:logs` or `logs/gitmate.log`.

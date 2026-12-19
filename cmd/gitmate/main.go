@@ -22,14 +22,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := command().ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "gitmate:", err)
+		fmt.Fprintln(os.Stderr, "GitMate:", err)
 		os.Exit(1)
 	}
 }
 
 func command() *cobra.Command {
 	root := &cobra.Command{
-		Use: "gitmate", Short: "GitLab project catalog and local workspace", Version: version,
+		Use: "gitmate", Short: "GitMate · GitLab and GitHub repository manager", Version: version,
 		Args: cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 		RunE: withApp(func(cmd *cobra.Command, a *app.App, paths config.Paths) error {
@@ -56,6 +56,17 @@ func command() *cobra.Command {
 			return err
 		}),
 	}
+	root.SetVersionTemplate("GitMate version {{.Version}}\n")
+	var language string
+	demo := &cobra.Command{Use: "demo", Short: "Explore a read-only sample catalog", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if language != "en" && language != "ru" {
+			return errors.New("language must be en or ru")
+		}
+		_, err := tea.NewProgram(tui.Demo(version, language), tea.WithAltScreen(), tea.WithMouseAllMotion(), tea.WithContext(cmd.Context())).Run()
+		return err
+	}}
+	demo.Flags().StringVar(&language, "language", "en", "Interface language (en or ru)")
+	root.AddCommand(demo)
 	root.AddCommand(&cobra.Command{
 		Use: "init", Short: "Initialize the application data directory", Args: cobra.NoArgs,
 		RunE: withApp(func(cmd *cobra.Command, _ *app.App, p config.Paths) error {

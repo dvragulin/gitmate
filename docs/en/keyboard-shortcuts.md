@@ -1,8 +1,10 @@
 # Keyboard shortcuts
 
-[Gitmate](../../README.md) · **English** · [Русский](../ru/keyboard-shortcuts.md)
+[GitMate](../../README.md) · **English** · [Русский](../ru/keyboard-shortcuts.md)
 
 Press `?` for searchable help. Keys are case-sensitive. `a m` means press `a` and then `m`. Actions depend on the focused panel. [Command reference](search.md) · [Configure shortcuts](appearance.md)
+
+In `a`, press `/` to filter actions by name. `Esc` clears the filter, then closes the dialog. Click a row to move the cursor and press `Enter` to choose the action. A fraction shows how many selected repositories are eligible.
 
 ## Panels and navigation
 

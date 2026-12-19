@@ -17,6 +17,13 @@ var projectColumns = []column{
 	{"FETCH", "LAST FETCH", 6, 12}, {"ACTIVITY", "ACTIVITY", 7, 12}, {"VISIBILITY", "VISIBILITY", 8, 10}, {"PATH", "LOCAL PATH", 9, 25},
 }
 
+func (m model) columnLabel(label string) string {
+	if name := m.tr(label); name != label || label == "URL" {
+		return name
+	}
+	return titleCase(label)
+}
+
 func titleCase(s string) string {
 	if s == "" || s[0] < 'A' || s[0] > 'Z' {
 		return s
@@ -30,7 +37,7 @@ func projectState(row domain.Row) string {
 		switch f {
 		case "ERROR", "CLONING", "DELETING", "QUEUED", "FETCHING", "PULLING":
 			states = append([]string{titleCase(f)}, states...)
-		case "REMOTE", "ARCHIVED", "UNAVAILABLE", "MISSING", "STALE", "NO UPSTREAM", "DETACHED":
+		case "REMOTE", "ARCHIVED", "UNAVAILABLE", "MISSING", "CHECKING", "NO UPSTREAM", "DETACHED":
 			states = append(states, titleCase(f))
 		}
 	}

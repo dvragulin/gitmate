@@ -8,6 +8,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.0.0
 	github.com/charmbracelet/x/ansi v0.8.0
 	github.com/hashicorp/go-retryablehttp v0.7.7
+	github.com/junegunn/fzf v0.60.3
 	github.com/muesli/termenv v0.15.2
 	github.com/spf13/cobra v1.8.1
 	gitlab.com/gitlab-org/api/client-go v0.116.0

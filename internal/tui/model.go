@@ -25,6 +25,12 @@ type suspendedPrompt struct {
 }
 
 type model struct {
+	treeCache  folderCache
+	lookup     searchLookup
+	demo       bool
+	groupCache map[string]groupUsage
+	lastFrame  *string
+
 	usage           groupUsage
 	catalogRevision int
 	positions       map[tabKey]navigation
@@ -41,30 +47,31 @@ type model struct {
 	checkDelete     *deleteReview
 	checkBranches   *branchReview
 
-	suspended       *suspendedPrompt
-	launchers       config.Launchers
-	version         string
-	logo            footerLogo
-	logoHovered     bool
-	gitWidth        int
-	tabCounts       map[string]int
-	horizontal      int
-	visual          *rangeSelection
-	mouseAnchor     string
-	foldPending     bool
-	foldGeneration  int
-	side            previewPane
-	popup           *optionMenu
-	events          []notification
-	toast           *notification
-	animating       bool
-	frame           int
-	settingsVersion int
-	actionTarget    string
-	actionCount     int
-	mouseCursor     bool
-	request         gitRequest
-	refreshVersion  int
+	suspended         *suspendedPrompt
+	launchers         config.Launchers
+	version           string
+	logo              footerLogo
+	logoHovered       bool
+	gitWidth          int
+	tabCounts         map[string]int
+	horizontal        int
+	visual            *rangeSelection
+	mouseAnchor       string
+	foldPending       bool
+	foldGeneration    int
+	side              previewPane
+	popup             *optionMenu
+	events            []notification
+	toast             *notification
+	animating         bool
+	frame             int
+	settingsVersion   int
+	nextSettingsCheck time.Time
+	actionTarget      string
+	actionCount       int
+	mouseCursor       bool
+	request           gitRequest
+	refreshVersion    int
 
 	workspace                      string
 	focus                          int
@@ -123,12 +130,16 @@ type entry struct {
 }
 
 type dialog struct {
-	targetID  string
-	batch     *batchReview
-	branches  *branchReview
-	deletions []app.CheckoutDeletion
-	tab       int
-	actions   []actionItem
+	filter      string
+	filtering   bool
+	allActions  []actionItem
+	unavailable map[string]bool
+	targetID    string
+	batch       *batchReview
+	branches    *branchReview
+	deletions   []app.CheckoutDeletion
+	tab         int
+	actions     []actionItem
 
 	pathIssues          map[domain.Key]string
 	pathOrder           []domain.Key
@@ -180,6 +191,7 @@ type planMsg struct {
 }
 
 type launchMsg struct {
+	name      string
 	clearKeys []domain.Key
 	cmd       *exec.Cmd
 	release   func()
@@ -200,6 +212,7 @@ func NewWithSettings(core *app.App, s app.Snapshot, settings Settings) Session {
 	input.CharLimit = 1024
 	m := &model{core: core, settings: settings, snapshot: s, width: 100, height: 28, view: "projects", input: input,
 		positions: make(map[tabKey]navigation), successUntil: make(map[domain.Key]time.Time), selected: make(map[domain.Key]bool), collapsed: make(map[string]bool)}
+	m.lastFrame = new(string)
 	m.logo = terminalLogo()
 	m.version = settings.Version
 	if m.version == "" {
@@ -241,6 +254,9 @@ func (m *model) watchAssignments() tea.Cmd {
 }
 
 func (m *model) Init() tea.Cmd {
+	if m.demo {
+		return m.animate()
+	}
 	return tea.Batch(m.refreshTick(), m.animate(), m.watchAssignments())
 }
 
@@ -264,6 +280,10 @@ func (m model) refreshTick() tea.Cmd {
 func (m *model) read(wantLogs bool) tea.Cmd {
 	core, settings := m.core, m.settings
 	version, refresh := m.settingsVersion, m.refreshVersion
+	check := settings.ui.Reactive && settings.dir != "" && time.Now().After(m.nextSettingsCheck)
+	if check {
+		m.nextSettingsCheck = time.Now().Add(3 * time.Second)
+	}
 	return func() tea.Msg {
 		s, err := core.Snapshot()
 		if err != nil {
@@ -274,7 +294,7 @@ func (m *model) read(wantLogs bool) tea.Cmd {
 			logs, err = core.Logs()
 		}
 		var refreshed *Settings
-		if settings.ui.Reactive && settings.dir != "" {
+		if check && settings.changed() {
 			current := LoadSettings(settings.dir, settings.ui)
 			refreshed = &current
 		}
@@ -282,7 +302,24 @@ func (m *model) read(wantLogs bool) tea.Cmd {
 	}
 }
 
+func (m *model) reuseMouseFrame(mouse tea.MouseMsg) bool {
+	if mouse.Action != tea.MouseActionMotion || !m.mouseCursor || m.focus != 1 || m.lastFrame == nil || *m.lastFrame == "" {
+		return false
+	}
+	if m.popup != nil || m.mode != "" || m.dialog != nil || m.zoom || m.drag != (panelDrag{}) || m.columnDrag != nil || m.logoHovered {
+		return false
+	}
+	g := m.geometry()
+	return mouse.Y >= 2 && mouse.Y < g.catalogHeight-1 && mouse.X >= 0 && mouse.X < g.catalogWidth && m.cursor == m.offset+mouse.Y-2
+}
+
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if mouse, ok := msg.(tea.MouseMsg); ok && m.reuseMouseFrame(mouse) {
+		return repeatedFrame{m}, nil
+	}
+	if m.lastFrame != nil {
+		*m.lastFrame = ""
+	}
 	_, cmd := m.update(msg)
 	if next := m.animate(); next != nil {
 		cmd = tea.Batch(cmd, next)
@@ -317,6 +354,17 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case usageResult:
 		if m.usage.version == msg.version {
 			m.usage.result = msg
+			m.usage.cancel = nil
+			if m.groupCache == nil {
+				m.groupCache = make(map[string]groupUsage)
+			}
+			if len(m.groupCache) >= 16 {
+				for k := range m.groupCache {
+					delete(m.groupCache, k)
+					break
+				}
+			}
+			m.groupCache[m.usage.target] = m.usage
 		}
 	case previewDue:
 		return m, m.loadPreview(msg)
@@ -365,6 +413,15 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.read(m.view == "logs")
+	case searchMatches:
+		if msg.seq == m.lookup.seq && m.mode == "filter" && m.input.Value() == msg.input {
+			if msg.version == m.snapshot.RowsVersion {
+				m.lookup.result = &msg
+				m.preview()
+			} else {
+				return m, m.liveSearch(nil)
+			}
+		}
 	case snapshotMsg:
 		if msg.refreshVersion != m.refreshVersion {
 			return m, nil
@@ -380,21 +437,31 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				msg.state.Visibility = m.snapshot.Visibility
 			}
 			previous := m.snapshot.Operations
+			changed := msg.state.RowsVersion == 0 || msg.state.RowsVersion != m.snapshot.RowsVersion
+			if changed {
+				m.lookup.result = nil
+			}
 			m.snapshot = msg.state
-			m.indexRows()
+			if changed {
+				m.indexRows()
+			}
 			if m.focus == 4 {
 				m.pinProgressRow()
 			}
+			m.updateBatchProgress()
 			m.operationNotices(previous, msg.state.Operations)
 			if msg.settings != nil && msg.settingsVersion == m.settingsVersion && m.popup == nil && m.suspended == nil {
+				changed = true
 				m.settings = *msg.settings
 				m.ensureSortColumn()
 			}
 			if msg.hasLogs {
 				m.logs = msg.logs
 			}
-			m.rebuild()
-			if m.dialog != nil && m.dialog.kind == "assign-root" {
+			if changed || !hasProjects(m.view) {
+				m.rebuild()
+			}
+			if changed && m.dialog != nil && m.dialog.kind == "assign-root" {
 				m.refreshPathIssues()
 			}
 		}
@@ -462,12 +529,15 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.ExecProcess(msg.cmd, func(err error) tea.Msg {
 			msg.release()
-			return resultMsg{clearKeys: msg.clearKeys, released: true, notice: "Lazygit exited", err: err}
+			return resultMsg{clearKeys: msg.clearKeys, released: true, notice: map[string]string{"lazygit": "Lazygit exited", "editor": "Editor exited"}[msg.name], err: err}
 		})
 	case tea.MouseMsg:
+		if m.settings.ui.EnableMouse && (m.dialog != nil && m.dialog.kind != "assign-root" || m.searchWindow() || m.popup != nil) {
+			return m, m.modalMouse(msg)
+		}
 		m.logoHovered = m.overLogo(msg)
 		if m.logoHovered && msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress && m.core != nil {
-			return m, m.run("", m.core.OpenGitmate)
+			return m, m.run("", m.core.OpenGitMate)
 		}
 		m.mouse(msg)
 	case tea.KeyMsg:
@@ -479,7 +549,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input, cmd = m.input.Update(msg)
 			if m.mode == "filter" && m.settings.ui.LiveSearch && previous != m.input.Value() {
 				m.historyAt = len(m.history)
-				m.preview()
+				cmd = m.liveSearch(cmd)
 			}
 			return m, cmd
 		}
@@ -556,6 +626,10 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	m.mouseCursor = false
+	if m.demo && slices.Contains([]string{"r", "h", "H", "d", "F", "p", "c", "m", "l", "t", "o", "e", "b", "y", "u", "n", "R", "x"}, key) {
+		m.readOnly()
+		return nil
+	}
 	if key == "?" {
 		return m.prompt("help", "")
 	}
@@ -828,11 +902,11 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		k := active.row.Project.Key
 		name := map[string]string{"l": "lazygit", "t": "terminal", "o": "file_manager", "e": "editor", "b": "browser", "y": "clipboard"}[key]
 		keys := m.keys()
-		if key == "l" {
+		if key == "l" || key == "e" && terminalEditor(m.launchers.Editor) {
 			m.busy = true
 			return func() tea.Msg {
 				cmd, release, err := m.core.External(name, k)
-				return launchMsg{clearKeys: keys, cmd: cmd, release: release, err: err}
+				return launchMsg{name: name, clearKeys: keys, cmd: cmd, release: release, err: err}
 			}
 		}
 		notice := "External tool launched"
@@ -906,6 +980,7 @@ func (m *model) current() entry {
 }
 
 func (m *model) indexRows() {
+	m.treeCache = folderCache{}
 	previous := m.byKey
 	m.byKey = make(map[domain.Key]*domain.Row, len(m.snapshot.Rows))
 	for i := range m.snapshot.Rows {
@@ -1123,6 +1198,9 @@ func (m *model) resizePrompt() {
 
 func (m *model) inputKey(msg tea.KeyMsg) tea.Cmd {
 	if m.mode == "filter" {
+		if msg.String() == "esc" || msg.String() == "enter" {
+			m.lookup.stop()
+		}
 		switch msg.String() {
 		case "ctrl+p", "ctrl+n":
 			m.recall(msg.String())
@@ -1205,7 +1283,7 @@ func (m *model) inputKey(msg tea.KeyMsg) tea.Cmd {
 	m.input, cmd = m.input.Update(msg)
 	if m.mode == "filter" && m.settings.ui.LiveSearch && previous != m.input.Value() {
 		m.historyAt = len(m.history)
-		m.preview()
+		cmd = m.liveSearch(cmd)
 	}
 	if m.input.Value() != previous || m.input.Position() != position {
 		m.suggestionCursor, m.suggestionMoved = 0, false

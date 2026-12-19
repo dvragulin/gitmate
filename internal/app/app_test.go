@@ -303,7 +303,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 
 func runGit(t *testing.T, dir string, arguments ...string) string {
 	t.Helper()
-	args := append([]string{"-C", dir, "-c", "user.name=Gitmate Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"}, arguments...)
+	args := append([]string{"-C", dir, "-c", "user.name=GitMate Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"}, arguments...)
 	cmd := exec.Command("git", args...)
 	data, err := cmd.CombinedOutput()
 	if err != nil {

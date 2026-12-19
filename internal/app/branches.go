@@ -76,9 +76,16 @@ func (a *App) inspectBranches(ctx context.Context, r *BranchReview, kind string)
 }
 
 func (a *App) RunBranches(jobs []BranchJob) error {
+	check := a.fetchGate()
 	var failures []error
 	for _, job := range jobs {
 		key, action := job.Key, job.Action
+		if action.Fetch || action.Kind == "sync" {
+			if err := check(key.Instance); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", key, err))
+				continue
+			}
+		}
 		err := a.queueRepo(scheduler.Fetch, action.Kind, key, true, true, func(ctx context.Context, id int64) (err error) {
 			defer func() {
 				save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

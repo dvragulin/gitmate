@@ -41,11 +41,6 @@ func (m model) bottomPanels() []int {
 		return panels
 	}
 	prefer := m.focus
-	if prefer < 2 || prefer > 4 {
-		if m.request.pending != "" || activeJob(m.primaryOperation()) || time.Since(m.request.at) < 12*time.Second {
-			prefer = 4
-		}
-	}
 	if i := slices.Index(panels, prefer); i >= capacity {
 		panels[capacity-1] = prefer
 	}

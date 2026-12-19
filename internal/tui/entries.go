@@ -26,6 +26,7 @@ func (m *model) rebuild() {
 	current := m.current().id
 	m.treeProjects = nil
 	if hasProjects(m.view) {
+		m.ensureRanks()
 		for key := range m.selected {
 			if r := m.row(key); r == nil || !m.visibilityMatches(*r) {
 				delete(m.selected, key)
@@ -111,7 +112,7 @@ func (m *model) visibilityMatches(row domain.Row) bool {
 }
 
 func (m *model) includeProject(row domain.Row) bool {
-	return m.visibilityMatches(row) && m.projectScope(row) && matches(row, m.filter)
+	return m.visibilityMatches(row) && m.projectScope(row) && m.searchMatch(row)
 }
 
 func (m *model) projectScope(row domain.Row) bool { return m.scope(m.view, row) }
@@ -149,7 +150,7 @@ func (m *model) scope(view string, row domain.Row) bool {
 func projectIssue(r *domain.Row) bool {
 	g := r.Repo.Git
 	return r.Repo.StatusError != "" || r.Repo.FetchError != "" || r.Operation != nil && jobFailed(*r.Operation) ||
-		!r.Repo.Present && r.Assignment != nil && r.Assignment.Managed || r.Repo.Present && g.Ahead > 0 && g.Behind > 0
+		!r.Checking && !r.Repo.Present && r.Assignment != nil && r.Assignment.Managed || r.Repo.Present && g.Ahead > 0 && g.Behind > 0
 }
 
 func (m *model) projectEntries() []entry {
@@ -160,7 +161,9 @@ func (m *model) projectEntries() []entry {
 			continue
 		}
 		item := projectEntry(row, m.catalogPath(row))
-		item.rank = matchRank(*row, m.filter)
+		if m.lookup.result != nil && m.lookup.result.query == m.query {
+			item.rank = m.lookup.result.rank[row.Key]
+		}
 		result = append(result, item)
 	}
 	slices.SortFunc(result, func(a, b entry) int {
@@ -297,9 +300,18 @@ func (m *model) operationEntries() []entry {
 	return entries
 }
 
+type folderCache struct {
+	root                  *folder
+	sortBy                int
+	reverse               bool
+	view, category, query string
+	visibility            uint64
+}
 type folder struct {
 	stats                         groupStats
 	id, label, instance, category string
+	names                         []string
+	items                         []entry
 	children                      map[string]*folder
 	projects                      []*domain.Row
 	localCount                    int
@@ -368,18 +380,26 @@ func (m *model) reveal(row *domain.Row) {
 }
 
 func (m *model) treeEntries() []entry {
-	tree := &folder{id: m.view}
-	// Derive the tree from matching projects so filtered or hidden branches disappear.
-	for i := range m.snapshot.Rows {
-		row := &m.snapshot.Rows[i]
-		if !m.includeProject(*row) {
-			continue
+	key := folderCache{sortBy: m.sortBy, reverse: m.reverse, view: m.view, category: m.category, query: m.query, visibility: m.snapshot.Visibility.Revision}
+	tree := m.treeCache.root
+	old := m.treeCache
+	old.root = nil
+	if m.snapshot.RowsVersion == 0 || tree == nil || key != old || m.view == "selected" {
+		tree = &folder{id: m.view}
+		// Derive the tree from matching projects so filtered or hidden branches disappear.
+		for i := range m.snapshot.Rows {
+			row := &m.snapshot.Rows[i]
+			if !m.includeProject(*row) {
+				continue
+			}
+			node := tree.add(m.projectFolders(row), row)
+			node.projects = append(node.projects, row)
 		}
-		node := tree.add(m.projectFolders(row), row)
-		node.projects = append(node.projects, row)
+		key.root = tree
+		m.treeCache = key
 	}
-	var results []entry
-	var projects []*domain.Row
+	results := make([]entry, 0, len(m.entries))
+	projects := make([]*domain.Row, 0, m.projectCount)
 	// Each group indexes a contiguous range in the same project list.
 	// Collapsed branches contribute their projects without rendering their rows.
 	var collect func(*folder)
@@ -391,11 +411,10 @@ func (m *model) treeEntries() []entry {
 	}
 	var show func(*folder, string, int)
 	show = func(f *folder, indent string, parentIndex int) {
-		names := make([]string, 0, len(f.children))
-		for name := range f.children {
-			names = append(names, name)
+		if f.names == nil {
+			f.names = sortedKeys(f.children)
 		}
-		slices.Sort(names)
+		names := f.names
 		for i, name := range names {
 			child := f.children[name]
 			// Keep the workspace root and category navigable even when
@@ -423,18 +442,31 @@ func (m *model) treeEntries() []entry {
 			}
 			results[index].groupStart, results[index].groupEnd = start, len(projects)
 		}
-		slices.SortFunc(f.projects, m.compareRows)
-		for i, r := range f.projects {
-			name := r.Path
-			switch {
-			case m.view == "local":
-				name = filepath.Base(m.catalogPath(r))
-			case m.view == "workspace" && r.Assignment != nil:
-				name = filepath.Base(r.Assignment.RelativePath)
-			case name == "":
-				name = filepath.Base(r.NamespacePath)
+		if f.items == nil && len(f.projects) > 0 {
+			slices.SortFunc(f.projects, func(a, b *domain.Row) int {
+				if m.lookup.result != nil && m.lookup.result.query == m.query {
+					if d := cmp.Compare(m.lookup.result.rank[a.Key], m.lookup.result.rank[b.Key]); d != 0 {
+						return d
+					}
+				}
+				return m.compareRows(a, b)
+			})
+			f.items = make([]entry, len(f.projects))
+			for i, r := range f.projects {
+				name := r.Path
+				switch {
+				case m.view == "local":
+					name = filepath.Base(m.catalogPath(r))
+				case m.view == "workspace" && r.Assignment != nil:
+					name = filepath.Base(r.Assignment.RelativePath)
+				case name == "":
+					name = filepath.Base(r.NamespacePath)
+				}
+				f.items[i] = projectEntry(r, name)
 			}
-			item := projectEntry(r, name)
+		}
+		for i, item := range f.items {
+			r := item.row
 			item.guide, _ = m.guides(indent, i == len(f.projects)-1)
 			item.parentIndex = parentIndex
 			item.parent = f.id

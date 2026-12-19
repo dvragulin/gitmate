@@ -54,7 +54,7 @@ func (m *model) scheduleGroup() tea.Cmd {
 	e := m.current()
 	u := &m.usage
 	visible := m.focus == 3 || (!m.zoom && m.geometry().dashboardHeight > 0 && slices.Contains(m.bottomPanels(), 3))
-	if m.core == nil || !visible || !e.tree || len(m.selected) > 1 || e.localCount == 0 {
+	if !m.settings.ui.GroupDiskUsage || m.core == nil || !visible || !e.tree || len(m.selected) > 1 || e.localCount == 0 {
 		if u.cancel != nil {
 			u.cancel()
 			*u = groupUsage{version: u.version + 1}
@@ -83,6 +83,13 @@ func (m *model) scheduleGroup() tea.Cmd {
 	}
 	if u.cancel != nil {
 		u.cancel()
+	}
+	if prior, ok := m.groupCache[e.id]; ok && slices.Equal(prior.keys, keys) && time.Now().Before(prior.result.until) {
+		prior.version = u.version + 1
+		prior.result.version = prior.version
+		prior.revision = m.catalogRevision
+		*u = prior
+		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	version := u.version + 1
@@ -126,10 +133,14 @@ func (m model) groupLines(e entry) []string {
 			}
 		}
 	}
+	disk := ""
+	if m.settings.ui.GroupDiskUsage && !m.demo {
+		disk = "   " + m.tr("Disk") + ": " + size
+	}
 	g := e.group
 	return []string{
 		strings.TrimPrefix(e.id, m.view+"/"),
-		m.trf("Projects in view: %d", total) + "   " + m.tr("Disk") + ": " + size,
+		m.trf("Projects in view: %d", total) + disk,
 		m.trf("Local: %d", e.localCount) + "   " + m.trf("Remote: %d", total-e.localCount),
 		m.trf("Dirty: %d", g.dirty) + "   " + m.trf("Issues: %d", g.issues),
 		m.trf("Ahead: %d", g.ahead) + "   " + m.trf("Behind: %d", g.behind),

@@ -115,7 +115,7 @@ func TestDashboardSkinSeparatesLabelsValuesAndStates(t *testing.T) {
 	m.snapshot.Instances = []domain.InstanceState{{Name: "alpha", Status: "ONLINE"}}
 	m.snapshot.Operations = []domain.Operation{{ID: 1, Kind: "pull", Status: domain.Failed, Key: m.snapshot.Rows[0].Key}}
 	status := strings.Join(m.statusLines(72, 7), "\n")
-	for _, token := range []string{"[label=GitLab:]", "[text=alpha]", "[ok=online]", "[text=—]"} {
+	for _, token := range []string{"[text=alpha]", "[ok=online]", "[text=—]"} {
 		if !strings.Contains(status, token) {
 			t.Fatalf("missing %s: %s", token, status)
 		}

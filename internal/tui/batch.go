@@ -28,6 +28,9 @@ func batchReason(kind string, r *domain.Row) string {
 	if kind == "hide" || kind == "restore" {
 		return ""
 	}
+	if r.Checking {
+		return "Checking"
+	}
 	if r.Operation != nil && activeJob(*r.Operation) {
 		return "Operation in progress"
 	}
@@ -259,5 +262,6 @@ func (m model) batchOverlay(screen []string) {
 	}
 	rows = append(rows, button+cancel.Render(cancelLabel))
 	box := renderPanel(p.highlight.Render(" "+d.title+" "), fmt.Sprintf(" %d/%d ", n, len(d.keys)), rows, w, h, p.promptCommandBorder, p.body)
+	m.scrollbar(box, 2, h-4, len(lines), start)
 	overlay(screen, box, (m.width-w)/2, (len(screen)-h)/2, m.width)
 }

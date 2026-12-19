@@ -101,7 +101,7 @@ func (m *model) menuItems() []string {
 	if o.view != "" {
 		var rows []string
 		for _, key := range o.order {
-			label := m.tr(projectColumns[indexColumn(projectColumns, key)].label)
+			label := m.columnLabel(projectColumns[indexColumn(projectColumns, key)].label)
 			mark := "[ ] "
 			if o.enabled[key] {
 				mark = "[✓] "
@@ -121,8 +121,12 @@ func (m *model) menuItems() []string {
 	item := func(name, value string) string {
 		return pad(m.tr(name), min(21, max(7, (m.width-7)*55/100))) + " " + value
 	}
+	skin := ui.Skin
+	if skin != m.settings.theme && m.settings.theme != "" {
+		skin += " (" + m.settings.theme + ")"
+	}
 	rows := []string{
-		item("Skin", ui.Skin+" ("+m.settings.theme+")"),
+		item("Skin", skin),
 		item("Icons", m.tr(ui.Icons)),
 		item("Borders", m.tr(choice(ui.SquareBorders, "Square", "Rounded"))),
 		item("Tree guides", toggle(ui.TreeGuides)),
@@ -137,6 +141,8 @@ func (m *model) menuItems() []string {
 		item("Mouse", toggle(ui.EnableMouse)),
 		item("Confirm Fetch", toggle(ui.ConfirmFetch)),
 		item("Highlight tree path", toggle(ui.HighlightTreePath)),
+		item("Scrollbar", toggle(ui.ShowScrollbar)),
+		item("Folder sizes", toggle(ui.GroupDiskUsage)),
 	}
 	for _, option := range m.colorOptions() {
 		label, value := option.label, *option.slot
@@ -148,7 +154,7 @@ func (m *model) menuItems() []string {
 	return rows
 }
 
-const firstColorField = 15
+const firstColorField = 17
 
 type colorOption struct {
 	label  string
@@ -208,15 +214,15 @@ var settingPages = []struct {
 	title  string
 	fields []int
 }{
-	{"General", []int{9, 5, 6, 7, 8, 12}},
-	{"Appearance", []int{0, 1, 2, 3, 4, 14}},
+	{"General", []int{9, 5, 6, 7, 8, 16, 12}},
+	{"Appearance", []int{0, 1, 2, 3, 4, 15, 14}},
 	{"Tools", []int{10, 11}},
 	{"Git", []int{13}},
 	{"Keys", nil},
 	{"Colors", colorFields()},
 }
 var fieldHelp = []string{
-	"Preview a Gitmate or K9s skin.",
+	"Preview a GitMate or K9s skin.",
 	"Choose icons supported by your terminal font.",
 	"Change the corners of panel borders.",
 	"Show connecting lines in the tree.",
@@ -231,6 +237,8 @@ var fieldHelp = []string{
 	"Enable hover, scrolling and resizing panels.",
 	"Ask before fetching a single local repository.",
 	"Highlight the path from the root to the current row, one level per row.",
+	"Show the scroll position on panel borders.",
+	"Calculate disk usage when a folder is in focus.",
 }
 
 func (m model) settingsRows() ([]string, int, string) {
@@ -398,6 +406,7 @@ func (m *model) menuKey(key string) tea.Cmd {
 		}
 		m.popup = nil
 		m.settingsVersion++
+		m.settings.trackFiles()
 		m.notify(m.tr("Settings saved"), false)
 		return nil
 	case "up", "down", "k", "j", "home", "end", "g", "G":
@@ -454,6 +463,7 @@ func (m *model) menuKey(key string) tea.Cmd {
 		if key == "r" {
 			defaults := config.Defaults().UI
 			ui.HighlightTreePath = defaults.HighlightTreePath
+			ui.ShowScrollbar, ui.GroupDiskUsage = defaults.ShowScrollbar, defaults.GroupDiskUsage
 			ui.Theme = defaults.Theme
 			ui.Language = defaults.Language
 			ui.EnableMouse, ui.ConfirmFetch = defaults.EnableMouse, defaults.ConfirmFetch
@@ -489,6 +499,10 @@ func (m *model) menuKey(key string) tea.Cmd {
 				ui.EnableMouse = !ui.EnableMouse
 			case 14:
 				ui.HighlightTreePath = !ui.HighlightTreePath
+			case 15:
+				ui.ShowScrollbar = !ui.ShowScrollbar
+			case 16:
+				ui.GroupDiskUsage = !ui.GroupDiskUsage
 			case 13:
 				ui.ConfirmFetch = !ui.ConfirmFetch
 			case 11:

@@ -147,7 +147,7 @@ func TestFooterLogoLinkAndHover(t *testing.T) {
 	m.version = "7addfad-dirty"
 	m.update(tea.WindowSizeMsg{Width: 24, Height: 30})
 	click.X = 21
-	if _, cmd := m.update(click); cmd != nil || m.logoHovered || strings.Contains(line(), app.GitmateURL) {
+	if _, cmd := m.update(click); cmd != nil || m.logoHovered || strings.Contains(line(), app.GitMateURL) {
 		t.Fatal("hidden logo remained clickable")
 	}
 }

@@ -19,7 +19,7 @@ type expression struct {
 var filterFields = []string{"instance", "category", "status", "local", "archived", "provider", "branch", "path"}
 
 var filterStatuses = []string{
-	"remote", "missing", "queued", "deleting", "cloning", "synced", "fetching", "pulling", "error", "stale",
+	"remote", "checking", "missing", "queued", "deleting", "cloning", "synced", "fetching", "pulling", "error", "stale",
 	"unavailable", "archived", "no_upstream", "detached", "dirty", "outdated", "ahead",
 }
 
@@ -65,7 +65,10 @@ func (m *model) parseFilter(text string) ([]expression, error) {
 	return filter, nil
 }
 
-func matches(row domain.Row, filter []expression) bool {
+func matches(row domain.Row, filter []expression) bool { ok, _ := matchScore(row, filter); return ok }
+
+func matchScore(row domain.Row, filter []expression) (bool, int) {
+	rank := 0
 	for _, expr := range filter {
 		var match bool
 		switch expr.field {
@@ -87,7 +90,11 @@ func matches(row domain.Row, filter []expression) bool {
 			match = row.Archived == expr.boolean
 		default:
 			if expr.fuzzy {
-				_, match = fuzzySpan(row.NamespacePath, expr.value)
+				result, _ := fuzzy(row.NamespacePath, expr.value, false)
+				match = result.Start >= 0
+				if match && !expr.exclude {
+					rank -= result.Score
+				}
 				break
 			}
 			words := []string{row.NamespacePath, row.Name, row.Path, row.LocalPath, row.Description}
@@ -95,10 +102,10 @@ func matches(row domain.Row, filter []expression) bool {
 				slices.ContainsFunc(row.Topics, func(s string) bool { return strings.Contains(strings.ToLower(s), expr.value) })
 		}
 		if match == expr.exclude {
-			return false
+			return false, 0
 		}
 	}
-	return true
+	return true, rank
 }
 
 func filterTerms(text string) ([]string, error) {
