@@ -39,11 +39,11 @@ func TestExplicitProjectSelection(t *testing.T) {
 		t.Fatal("F expanded selection")
 	}
 	m = demoCatalog(2)
-	m.snapshot.Categories = []string{"home"}
+	m.snapshot.Workspaces = []config.Workspace{{Name: "home", Path: "/work/home", Default: true}}
 	typeKey(m, "j")
 	pressKey(m, tea.KeySpace)
 	typeKey(m, "c")
-	if m.dialog == nil || m.dialog.kind != "assign-category" || len(m.dialog.keys) != 1 {
+	if m.dialog == nil || m.dialog.kind != "assign-space" || len(m.dialog.keys) != 1 {
 		t.Fatal("selected clone did not advance")
 	}
 }

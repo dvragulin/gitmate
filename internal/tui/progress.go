@@ -55,11 +55,9 @@ func (m *model) submitOperation(kind string, keys []domain.Key, submit func() er
 		return nil
 	}
 	req := gitRequest{kind: kind, key: keys[0], generation: m.request.generation + 1, at: time.Now()}
-	if len(keys) > 1 {
-		req.tracked = make(map[domain.Key]int64, len(keys))
-		for _, k := range keys {
-			req.tracked[k] = 0
-		}
+	req.tracked = make(map[domain.Key]int64, len(keys))
+	for _, k := range keys {
+		req.tracked[k] = 0
 	}
 	for _, op := range m.snapshot.Operations {
 		if _, ok := req.tracked[op.Key]; ok && op.Kind == kind && activeJob(op) {
@@ -93,26 +91,30 @@ func (m *model) updateBatchProgress() {
 	if !r.submitted || len(r.tracked) == 0 || r.kind == "" {
 		return
 	}
+	matches := func(kind string) bool { return kind == r.kind || r.kind == "delete" && kind == "forget" }
 	for _, op := range m.snapshot.Operations {
-		if id, ok := r.tracked[op.Key]; ok && id == 0 && op.Kind == r.kind && op.ID > r.after {
+		if id, ok := r.tracked[op.Key]; ok && id == 0 && matches(op.Kind) && op.ID > r.after {
 			r.tracked[op.Key] = op.ID
 		}
 	}
 	r.running = false
 	for k, id := range r.tracked {
-		row := m.row(k)
-		if row == nil || row.Operation == nil {
-			continue
+		op, ok := m.snapshot.ProjectOps[k]
+		if !ok {
+			row := m.row(k)
+			if row == nil || row.Operation == nil {
+				continue
+			}
+			op = *row.Operation
 		}
-		op := row.Operation
-		if id == 0 && op.Kind == r.kind && op.ID > r.after {
+		if id == 0 && matches(op.Kind) && op.ID > r.after {
 			id = op.ID
 			r.tracked[k] = id
 		}
 		if id == 0 || op.ID < id {
 			continue
 		}
-		if op.ID == id && activeJob(*op) {
+		if op.ID == id && activeJob(op) {
 			r.running = true
 			continue
 		}
@@ -157,9 +159,6 @@ func operationName(kind string) string {
 		return "Set upstream"
 	case "clean":
 		return "Clean merged"
-	}
-	if kind == "rename-category" {
-		return "Move"
 	}
 	if kind == "assign" {
 		return "Assignment"
@@ -309,6 +308,9 @@ func (m model) progressLines(width, budget int) []string {
 		target := m.operationTarget(op)
 		if r := m.row(op.Key); r != nil {
 			target = r.NamespacePath
+			if r.Multiple && r.Assignment != nil {
+				target = r.Workspace() + "/" + r.Assignment.RelativePath
+			}
 		}
 		if op.Kind == "discovery" {
 			target = op.Instance
@@ -356,6 +358,9 @@ func (m model) progressLines(width, budget int) []string {
 		target := m.request.target
 		if r := m.row(m.request.key); r != nil && m.request.count == 1 {
 			target = r.NamespacePath
+			if r.Multiple && r.Assignment != nil {
+				target = r.Workspace() + "/" + r.Assignment.RelativePath
+			}
 		}
 		lines = append(lines, row(m.tr("Submitting"), m.tr(operationName(m.request.kind)), compactProjectPath(clean(target), projectWidth), p.running))
 		room--
@@ -371,4 +376,53 @@ func (m model) progressLines(width, budget int) []string {
 		add(ops[i], m.focus == 4 && i == cursor)
 	}
 	return lines
+}
+
+// A slow foreground operation must remain visible even in compact mode.
+// Use the same animation clock as the dashboard, independent of SQLite reads.
+func (m model) waitingBar(now time.Time, width int) string {
+	var label string
+	var done, total int
+	if m.busy && !m.busySince.IsZero() && now.Sub(m.busySince) >= 5*time.Second {
+		label = m.tr("Working")
+		switch {
+		case m.checkDelete != nil:
+			label = m.tr("Checking folders before deletion")
+			done, total = int(m.checkDelete.completed.Load()), m.checkDelete.total
+		case m.checkBranches != nil:
+			label = m.tr("Checking branches")
+		case m.waitLabel != "":
+			label = m.tr(m.waitLabel)
+		}
+	} else if r := m.request; r.kind != "" && !r.at.IsZero() && now.Sub(r.at) >= 5*time.Second && (r.running || !r.submitted) {
+		label = m.tr(operationName(r.kind))
+		if r.kind == "delete" {
+			label = m.tr("Deleting folders")
+		}
+		if !r.submitted {
+			label = m.tr("Submitting") + " · " + label
+		}
+		done, total = r.done, r.count
+	} else if !m.readSince.IsZero() && now.Sub(m.readSince) >= 5*time.Second {
+		label = m.tr("Refreshing catalog")
+	} else {
+		return ""
+	}
+	p := m.settings.palette
+	count := ""
+	if total > 0 {
+		count = fmt.Sprintf(" %d/%d", done, total)
+	}
+	cells := min(26, max(4, width/3))
+	label = clipped(label, max(1, width-cells-len(count)-4))
+	fill := 0
+	if total > 0 {
+		fill = cells * done / total
+	}
+	bar := p.running.Render(strings.Repeat("━", fill)) + p.menu.Render(strings.Repeat("─", cells-fill))
+	if total == 0 {
+		i := m.frame % (cells - 2)
+		bar = p.menu.Render(strings.Repeat("─", i)) + p.running.Render("━━━") + p.menu.Render(strings.Repeat("─", cells-i-3))
+	}
+	return p.running.Render(m.spinner()+" ") + p.body.Render(label+" ") + bar + p.body.Render(count)
 }

@@ -12,7 +12,7 @@ import (
 
 func TestDeleteRecoveryNeverRemovesFiles(t *testing.T) {
 	w, _, _ := setup(t)
-	a := domain.Assignment{Key: domain.Key{Instance: "demo", ProjectID: 1}, Category: "source", RelativePath: "team/repo", Managed: true}
+	a := domain.Assignment{Key: domain.Key{Instance: "demo", ProjectID: 1}, Workspace: "source", WorkspacePath: w.resolve("source"), RelativePath: "team/repo", Managed: true}
 	w.items[a.Key] = a
 	if err := os.MkdirAll(filepath.Join(w.Path(a), ".git"), 0700); err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ func TestLoadAndLock(t *testing.T) {
 		cfg.Sync.Discovery.Interval != 15*time.Minute || cfg.Sync.Discovery.OnStartup || !cfg.Sync.Discovery.Enabled || cfg.Sync.Status.Interval != 30*time.Second {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	spec := "version: 1\nworkspace:\n  root: ~/other\nsync:\n  fetch:\n    interval: 35m\n"
+	spec := "version: 1\nworkspaces:\n  - name: other\n    path: ~/other\nsync:\n  fetch:\n    interval: 35m\n"
 	if err := os.WriteFile(paths.Config, []byte(spec), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestLoadAndLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sync.Fetch.Interval != 35*time.Minute || !cfg.Sync.Fetch.OnStartup || cfg.Workspace.Root != "~/other" {
+	if cfg.Sync.Fetch.Interval != 35*time.Minute || !cfg.Sync.Fetch.OnStartup || cfg.Workspaces[0].Path != "~/other" {
 		t.Fatalf("partial YAML lost defaults: %+v", cfg)
 	}
 	data, err := os.ReadFile(paths.Config)
@@ -126,5 +126,27 @@ func TestAPISourcesRequireHTTPSOutsideLoopback(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWorkspaceValidation(t *testing.T) {
+	defaults := Defaults()
+	if !defaults.UI.AutoScan || len(defaults.Workspaces) != 1 || !defaults.Workspaces[0].Default {
+		t.Fatal("unexpected workspace defaults")
+	}
+	root := t.TempDir()
+	for _, roots := range [][]Workspace{
+		{},
+		{{Name: "main", Path: root}, {Name: "MAIN", Path: t.TempDir()}},
+		{{Name: "main", Path: root}, {Name: "other", Path: filepath.Join(root, "nested")}},
+		{{Name: "main", Path: root, Default: true}, {Name: "other", Path: t.TempDir(), Default: true}},
+		{{Name: "main", Path: "relative"}},
+		{{Name: "main", Path: filepath.Join(root, ".git", "objects")}},
+	} {
+		cfg := defaults
+		cfg.Workspaces = roots
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("invalid workspaces accepted: %+v", roots)
+		}
 	}
 }

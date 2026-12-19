@@ -29,9 +29,8 @@ func checkoutFixture(t *testing.T, origin string) (*App, domain.Assignment, stri
 		t.Fatal(err)
 	}
 	cfg := config.Defaults()
-	cfg.Workspace.Root = filepath.Join(root, "ws")
-	cfg.Workspace.Categories = []string{"home"}
-	a := domain.Assignment{Key: domain.Key{Instance: "demo", ProjectID: 1}, Category: "home", RelativePath: "team/repo", Managed: true, Origin: origin}
+	cfg.Workspaces = []config.Workspace{{Name: "home", Path: filepath.Join(root, "ws", "home"), Default: true}}
+	a := domain.Assignment{Key: domain.Key{Instance: "demo", ProjectID: 1}, Workspace: "home", WorkspacePath: cfg.Workspaces[0].Path, RelativePath: "team/repo", Managed: true, Origin: origin}
 	unlock, err := paths.Lock()
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +43,7 @@ func checkoutFixture(t *testing.T, origin string) (*App, domain.Assignment, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := workspace.AssignmentPath(cfg.Workspace.Root, a)
+	path := workspace.AssignmentPath(cfg.Workspaces[0].Path, a)
 	if err := os.MkdirAll(path, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +75,7 @@ func TestDeleteLocalCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	plans, err := core.PlanDelete(context.Background(), []domain.Key{a.Key, a.Key})
+	plans, err := core.PlanDelete(context.Background(), []domain.Key{a.Key, a.Key}, nil)
 	if err != nil || len(plans) != 1 || plans[0].Path != path || plans[0].Status.Changed != 1 || plans[0].Status.Untracked != 3 {
 		t.Fatalf("review: %+v %v", plans, err)
 	}
@@ -108,7 +107,7 @@ func TestDeleteRejectsChanges(t *testing.T) {
 	for _, test := range []string{"changed status", "replacement", "nested repository", "wrong origin"} {
 		t.Run(test, func(t *testing.T) {
 			core, a, path := deletionFixture(t)
-			plans, err := core.PlanDelete(context.Background(), []domain.Key{a.Key})
+			plans, err := core.PlanDelete(context.Background(), []domain.Key{a.Key}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,13 +124,13 @@ func TestDeleteRejectsChanges(t *testing.T) {
 				runGit(t, path, "remote", "set-url", "origin", a.Origin)
 			case "nested repository":
 				runGit(t, path, "init", "nested")
-				plans, err = core.PlanDelete(context.Background(), []domain.Key{a.Key})
+				plans, err = core.PlanDelete(context.Background(), []domain.Key{a.Key}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 			case "wrong origin":
 				runGit(t, path, "remote", "set-url", "origin", "https://example.test/other.git")
-				if _, err := core.PlanDelete(context.Background(), []domain.Key{a.Key}); err == nil {
+				if _, err := core.PlanDelete(context.Background(), []domain.Key{a.Key}, nil); err == nil {
 					t.Fatal("accepted wrong origin")
 				}
 			}
@@ -157,7 +156,7 @@ func TestForgetMissingCheckout(t *testing.T) {
 			if err := core.refreshNow(ctx, a.Key); err != nil {
 				t.Fatal(err)
 			}
-			plans, err := core.PlanDelete(ctx, []domain.Key{a.Key})
+			plans, err := core.PlanDelete(ctx, []domain.Key{a.Key}, nil)
 			if err != nil || !plans[0].Missing() {
 				t.Fatal(plans, err)
 			}

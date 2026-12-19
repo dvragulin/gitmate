@@ -7,13 +7,13 @@ import (
 
 type selectionStats struct {
 	dirty, behind, archived, hidden, offline int
-	sources, categories                      map[string]int
+	sources, workspaces                      map[string]int
 	ready                                    map[string]int
 }
 
 func (m *model) updateSelectionStats() {
 	m.selectedOutside, m.localSelected = 0, 0
-	s := selectionStats{sources: map[string]int{}, categories: map[string]int{}, ready: map[string]int{}}
+	s := selectionStats{sources: map[string]int{}, workspaces: map[string]int{}, ready: map[string]int{}}
 	for k := range m.selected {
 		r := m.row(k)
 		if r == nil {
@@ -46,8 +46,8 @@ func (m *model) updateSelectionStats() {
 		if m.snapshot.Visibility.HiddenProjects[k] {
 			s.hidden++
 		}
-		s.sources[k.Instance]++
-		s.categories[r.Category()]++
+		s.sources[r.SourceName()]++
+		s.workspaces[r.Workspace()]++
 		for _, kind := range []string{"fetch", "sync", "pull", "clone"} {
 			if batchReason(kind, r) == "" {
 				s.ready[kind]++
@@ -81,7 +81,7 @@ func (m model) selectionLines() []string {
 		for _, k := range sortedKeys(values) {
 			name := k
 			if name == "" {
-				name = m.tr("Uncategorized")
+				name = m.tr("Unassigned")
 			}
 			names = append(names, fmt.Sprintf("%s (%d)", name, values[k]))
 		}
@@ -97,7 +97,7 @@ func (m model) selectionLines() []string {
 	if m.selectedOutside != 0 {
 		lines = append(lines, m.trf("%d selected outside this view", m.selectedOutside))
 	}
-	return append(lines, m.tr("Sources")+": "+summary(s.sources), m.tr("Categories")+": "+summary(s.categories))
+	return append(lines, m.tr("Sources")+": "+summary(s.sources), m.tr("Workspaces")+": "+summary(s.workspaces))
 }
 
 func (m model) selectionHints() []shortcut {

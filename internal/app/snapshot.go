@@ -9,10 +9,12 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"gitmate/internal/config"
 	"gitmate/internal/domain"
 	"gitmate/internal/git"
 	"gitmate/internal/scheduler"
@@ -25,6 +27,12 @@ type ScanProgress struct {
 }
 
 type rowCache struct {
+	operations   map[domain.Key]domain.Operation
+	roots        []config.Workspace
+	offlineRoots map[string]bool
+	origins      map[string]domain.Key
+	links        workspace.Checkouts
+
 	metadata, repositories, jobs, visibility uint64
 	assignments                              map[domain.Key]domain.Assignment
 	stale, offline                           map[string]bool
@@ -35,16 +43,18 @@ type rowCache struct {
 }
 
 type Snapshot struct {
-	RowsVersion uint64
-	LocalScan   ScanProgress
-	Rows        []domain.Row
-	Groups      []domain.Group
-	Instances   []domain.InstanceState
-	Operations  []domain.Operation
-	Categories  []string
-	Visibility  workspace.Visibility
-	Metrics     map[scheduler.Pool]scheduler.Metrics
-	Recovery    []string
+	ProjectOps   map[domain.Key]domain.Operation
+	RowsVersion  uint64
+	LocalScan    ScanProgress
+	Rows         []domain.Row
+	Groups       []domain.Group
+	Instances    []domain.InstanceState
+	Operations   []domain.Operation
+	Workspaces   []config.Workspace
+	OfflineRoots map[string]bool
+	Visibility   workspace.Visibility
+	Metrics      map[scheduler.Pool]scheduler.Metrics
+	Recovery     []string
 }
 
 // Without discovery data the stored prefix and relative path together
@@ -60,17 +70,18 @@ func assignedProject(a domain.Assignment) domain.Project {
 func (a *App) Snapshot() (Snapshot, error) {
 	a.snapshotMu.Lock()
 	defer a.snapshotMu.Unlock()
-	categories, assignments, visibility := a.workspace.Snapshot()
+	workspaces, assignments, visibility := a.workspace.Snapshot()
 	// Read pending keys first. A scan that completes during the SQLite read
 	// may stay Checking for one more frame but cannot briefly show Missing.
 	a.scanMu.Lock()
+	offlineRoots := a.offlineRoots
 	scan, checking, started := a.localScan, maps.Clone(a.unchecked), a.started
 	a.scanMu.Unlock()
 	catalog, err := a.store.Catalog(a.ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := Snapshot{LocalScan: scan, Categories: categories, Visibility: visibility, Operations: catalog.Operations, Metrics: a.scheduler.Metrics()}
+	s := Snapshot{LocalScan: scan, Workspaces: workspaces, OfflineRoots: offlineRoots, Visibility: visibility, Operations: catalog.Operations, Metrics: a.scheduler.Metrics()}
 	for _, item := range a.recovery {
 		s.Recovery = append(s.Recovery, item.Message)
 	}
@@ -113,12 +124,17 @@ func (a *App) Snapshot() (Snapshot, error) {
 		}
 	}
 	if cache.version != 0 && cache.metadata == catalog.Metadata && cache.repositories == catalog.Repositories && cache.jobs == catalog.Jobs &&
-		cache.visibility == visibility.Revision && cache.pending == len(checking) && maps.Equal(cache.assignments, assignments) && maps.Equal(cache.stale, stale) && maps.Equal(cache.offline, offline) {
-		s.Rows, s.RowsVersion = cache.rows, cache.version
+		slices.Equal(cache.roots, workspaces) && maps.Equal(cache.offlineRoots, offlineRoots) && cache.visibility == visibility.Revision && cache.pending == len(checking) && maps.Equal(cache.assignments, assignments) && maps.Equal(cache.stale, stale) && maps.Equal(cache.offline, offline) {
+		s.Rows, s.RowsVersion, s.ProjectOps = cache.rows, cache.version, cache.operations
+		s.Visibility = cache.links.Resolve(visibility)
 		return s, nil
 	}
 	s.RowsVersion = cache.version + 1
-	*cache = rowCache{groups: s.Groups, metadata: catalog.Metadata, repositories: catalog.Repositories, jobs: catalog.Jobs, visibility: visibility.Revision, assignments: maps.Clone(assignments), pending: len(checking), stale: stale, offline: offline, version: s.RowsVersion}
+	origins := cache.origins
+	if cache.version == 0 || cache.metadata != catalog.Metadata {
+		origins = nil
+	}
+	*cache = rowCache{roots: workspaces, offlineRoots: offlineRoots, groups: s.Groups, metadata: catalog.Metadata, repositories: catalog.Repositories, jobs: catalog.Jobs, visibility: visibility.Revision, assignments: maps.Clone(assignments), pending: len(checking), stale: stale, offline: offline, version: s.RowsVersion}
 	repos := make(map[domain.Key]domain.Repository, len(catalog.Repos))
 	for _, r := range catalog.Repos {
 		repos[r.Key] = r
@@ -127,37 +143,110 @@ func (a *App) Snapshot() (Snapshot, error) {
 	for _, op := range catalog.ProjectOps {
 		operations[op.Key] = op
 	}
+	s.ProjectOps, cache.operations = operations, operations
 	s.Rows = make([]domain.Row, 0, len(catalog.Projects)+len(assignments))
 	pendingHidden := maps.Clone(visibility.HiddenProjects)
-	add := func(p domain.Project) {
-		delete(pendingHidden, p.Key)
-		if p.Provider == "" {
-			p.Provider = configured[p.Instance]
+	// Join checkouts by origin, never by folder name. If two configured
+	// sources claim the same URL, leave their local copies unlinked.
+	copies := make(workspace.Checkouts)
+	for key, item := range assignments {
+		if key.ProjectID >= 0 || item.Origin == "" {
+			continue
 		}
-		row := domain.Row{Project: p, Stale: stale[p.Instance], SourceOffline: offline[p.Instance], Checking: checking[p.Key]}
+		if origins == nil {
+			origins = map[string]domain.Key{}
+			for _, p := range catalog.Projects {
+				if configured[p.Instance] == "" {
+					continue
+				}
+				for _, url := range []string{p.SSH, p.HTTP} {
+					id := git.OriginKey(url)
+					if id == "" {
+						continue
+					}
+					if old, ok := origins[id]; ok && old != p.Key {
+						origins[id] = domain.Key{}
+					} else {
+						origins[id] = p.Key
+					}
+				}
+			}
+		}
+		if remote := origins[git.OriginKey(item.Origin)]; remote.Instance != "" {
+			copies[remote] = append(copies[remote], key)
+		}
+	}
+	cache.origins = origins
+	add := func(p domain.Project, key domain.Key, multiple bool) {
+		source := p.Instance
+		remote := domain.Key{}
+		if p.Key != key {
+			remote = p.Key
+			p.Key = key
+		}
+
+		delete(pendingHidden, p.Key)
+		if p.Provider == "" && (key.ProjectID > 0 || remote.Instance != "") {
+			p.Provider = configured[source]
+		}
+		row := domain.Row{Project: p, RemoteKey: remote, Multiple: multiple, Stale: stale[source], SourceOffline: offline[source], Checking: checking[p.Key]}
 		if op, ok := operations[p.Key]; ok {
 			row.Operation = &op
 		}
 		if assignment, ok := assignments[p.Key]; ok {
 			row.Assignment, row.LocalPath = &assignment, a.workspace.Path(assignment)
 			row.Repo = repos[p.Key]
+			row.WorkspaceOffline = offlineRoots[assignment.WorkspacePath]
+			if key.ProjectID < 0 && row.Repo.Key.ProjectID == 0 {
+				row.Checking = true
+			}
+			if key.ProjectID < 0 && remote.Instance == "" {
+				row.Stale = false
+				row.SourceOffline = false
+			}
 			delete(assignments, p.Key)
 		}
 		s.Rows = append(s.Rows, row)
 	}
 	for _, p := range catalog.Projects {
-		if configured[p.Instance] != "" || assignments[p.Key].Category != "" || pendingHidden[p.Key] {
-			add(p)
+		if configured[p.Instance] != "" || assignments[p.Key].Workspace != "" || pendingHidden[p.Key] {
+			keys := copies[p.Key]
+			if len(keys) == 0 {
+				add(p, p.Key, false)
+				continue
+			}
+			// A hidden server ID is a preference, not another checkout.
+			delete(pendingHidden, p.Key)
+			if _, has := assignments[p.Key]; has {
+				// The server ID identifies its own assigned checkout in this case.
+				delete(copies, p.Key)
+				keys = append(keys, p.Key)
+			}
+			slices.SortFunc(keys, func(x, y domain.Key) int {
+				return strings.Compare(a.workspace.Path(assignments[x]), a.workspace.Path(assignments[y]))
+			})
+			for _, k := range keys {
+				add(p, k, len(keys) > 1)
+			}
 		}
 	}
 	for _, assignment := range assignments {
-		add(assignedProject(assignment))
+		p := assignedProject(assignment)
+		if p.ProjectID < 0 {
+			p.Name = filepath.Base(p.NamespacePath)
+			p.Path = p.Name
+			p.Available = true
+		}
+		add(p, p.Key, false)
 	}
 	// Keep hidden entries reversible even if their repository metadata is currently absent.
 	for key := range pendingHidden {
-		add(domain.Project{Key: key, Name: key.String()})
+		if key.ProjectID > 0 {
+			add(domain.Project{Key: key, Name: key.String()}, key, false)
+		}
 	}
-	cache.rows = s.Rows
+	cache.rows, cache.links = s.Rows, copies
+	s.Visibility = copies.Resolve(visibility)
 	return s, nil
 }
 
@@ -180,7 +269,7 @@ func (a *App) External(name string, key domain.Key) (*exec.Cmd, func(), error) {
 	finish = release
 	var path, address string
 	if name == "browser" {
-		p, err := a.store.Project(a.ctx, key)
+		p, err := a.project(a.ctx, key)
 		if err != nil {
 			finish()
 			return nil, func() {}, err
@@ -194,7 +283,7 @@ func (a *App) External(name string, key domain.Key) (*exec.Cmd, func(), error) {
 		assignment, ok := a.workspace.Get(key)
 		if !ok {
 			finish()
-			return nil, func() {}, errors.New("assign a category to this project")
+			return nil, func() {}, errors.New("assign a workspace to this project")
 		}
 		path = a.workspace.Path(assignment)
 	} else {

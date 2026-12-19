@@ -27,8 +27,7 @@ func setup(t *testing.T) (*Workspace, config.Config, config.Paths) {
 	}
 	t.Cleanup(unlock)
 	cfg := config.Defaults()
-	cfg.Workspace.Root = filepath.Join(root, "workspace")
-	cfg.Workspace.Categories = []string{"source", "dest"}
+	cfg.Workspaces = []config.Workspace{{Name: "source", Path: filepath.Join(root, "workspace", "source"), Default: true}, {Name: "dest", Path: filepath.Join(root, "workspace", "dest"), Default: false}}
 	if err := config.WriteYAML(paths.Config, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +143,7 @@ func TestRecoverAfterMoveAndClonePublication(t *testing.T) {
 	}
 	a, _ = w.Get(p.Key)
 	data, err := os.ReadFile(filepath.Join(w.Path(a), "work.txt"))
-	if a.Category != "dest" || string(data) != "local edits" || err != nil {
+	if a.Workspace != "dest" || string(data) != "local edits" || err != nil {
 		t.Fatalf("after move: %+v, %q, %v", a, data, err)
 	}
 	if _, err := os.Stat(c.Container); !os.IsNotExist(err) {
@@ -197,7 +196,7 @@ func TestVisibilityPersistsAcrossAssignmentsAndRestart(t *testing.T) {
 	other := domain.Key{Instance: "second", ProjectID: 10}
 	secondHidden := domain.Key{Instance: "second", ProjectID: 11}
 	batch := []domain.Key{key, secondHidden}
-	before, err := w.SetHidden(batch, true)
+	before, err := w.SetHidden(batch, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +208,7 @@ func TestVisibilityPersistsAcrossAssignmentsAndRestart(t *testing.T) {
 		t.Fatalf("unexpected visibility: %+v", state)
 	}
 
-	if _, err := w.SetHidden([]domain.Key{other, {}}, true); err == nil {
+	if _, err := w.SetHidden([]domain.Key{other, {}}, true, nil); err == nil {
 		t.Fatal("invalid batch was accepted")
 	}
 	_, _, afterFailure := w.Snapshot()
@@ -232,10 +231,10 @@ func TestVisibilityPersistsAcrossAssignmentsAndRestart(t *testing.T) {
 	}
 	_, items, restored := w.Snapshot()
 	if !restored.HiddenProjects[key] || !restored.HiddenProjects[secondHidden] || !restored.HideArchived || restored.HiddenProjects[other] ||
-		items[other].Category != "source" {
+		items[other].Workspace != "source" {
 		t.Fatalf("restart lost preferences or assignments: %+v %+v", restored, items)
 	}
-	if _, err := w.SetHidden(batch, false); err != nil {
+	if _, err := w.SetHidden(batch, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.SetHideArchived(false); err != nil {
@@ -247,37 +246,37 @@ func TestVisibilityPersistsAcrossAssignmentsAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, items, restored = w.Snapshot()
-	if restored.HideArchived || len(restored.HiddenProjects) > 0 || items[other].Category != "source" {
+	if restored.HideArchived || len(restored.HiddenProjects) > 0 || items[other].Workspace != "source" {
 		t.Fatalf("restored visibility did not persist: %+v %+v", restored, items)
 	}
 }
 
-func TestCategoryEditPreservesConcurrentConfigChanges(t *testing.T) {
+func TestWorkspaceEditPreservesConcurrentConfigChanges(t *testing.T) {
 	w, cfg, paths := setup(t)
 	cfg.Workers.API = 12
 	if err := config.WriteYAML(paths.Config, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.CreateCategory("new"); err != nil {
+	if err := w.CreateWorkspace("new", filepath.Join(w.Root(), "new")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := config.Load(paths.Config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Workers.API != 12 || len(got.Workspace.Categories) != 3 {
+	if got.Workers.API != 12 || len(got.Workspaces) != 3 {
 		t.Fatalf("lost changes: %+v", got)
 	}
-	got.Workspace.Categories = append(got.Workspace.Categories, "external")
+	got.Workspaces = append(got.Workspaces, config.Workspace{Name: "external", Path: t.TempDir()})
 	if err := config.WriteYAML(paths.Config, got); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.DeleteCategory("new"); err == nil {
-		t.Fatal("overwrote a concurrent category edit")
+	if err := w.DeleteWorkspace("new"); err == nil {
+		t.Fatal("overwrote a concurrent space edit")
 	}
 	saved, err := config.Load(paths.Config)
-	if err != nil || len(saved.Workspace.Categories) != 4 {
-		t.Fatalf("changed conflicting file: %v %v", saved.Workspace, err)
+	if err != nil || len(saved.Workspaces) != 4 {
+		t.Fatalf("changed conflicting file: %v %v", saved.Workspaces, err)
 	}
 }
 

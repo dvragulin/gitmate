@@ -13,8 +13,26 @@ import (
 )
 
 // The preview and PlanAssign must interpret the highlighted option identically.
+func (d *dialog) keepPath() bool { return d.canKeep && d.cursor == 0 }
+
+func (d *dialog) fixedOptions() int {
+	if d.canKeep {
+		return 2
+	}
+	return 1
+}
+
+func (m model) workspacePath(name string) string {
+	for _, r := range m.snapshot.Workspaces {
+		if r.Name == name {
+			return r.Path
+		}
+	}
+	return ""
+}
+
 func (d *dialog) rootPrefix() string {
-	if d.cursor == 0 {
+	if d.cursor < d.fixedOptions() {
 		return ""
 	}
 	return d.options[d.cursor]
@@ -28,7 +46,7 @@ func (m *model) refreshPathIssues() {
 	for i := range m.snapshot.Rows {
 		r := &m.snapshot.Rows[i]
 		if r.Assignment != nil {
-			paths[r.Key] = workspace.AssignmentPath(m.workspace, *r.Assignment)
+			paths[r.Key] = workspace.AssignmentPath(m.workspacePath(r.Workspace()), *r.Assignment)
 		}
 	}
 	keys := d.keys
@@ -51,7 +69,7 @@ func (m *model) refreshPathIssues() {
 		if other, found := conflicts[k]; found {
 			name := other.String()
 			if r := m.row(other); r != nil {
-				name = r.Instance + " · " + r.NamespacePath
+				name = r.SourceName() + " · " + r.NamespacePath
 			}
 			d.pathIssues[k] = m.trf("Path conflicts with %s", name)
 		}
@@ -78,14 +96,17 @@ func (m model) destination(r *domain.Row) (string, error) {
 		before = *r.Assignment
 		// Clone only assigns unassigned projects in a mixed selection.
 		if len(d.cloneAfter) > 0 {
-			return workspace.AssignmentPath(m.workspace, before), nil
+			return r.LocalPath, nil
 		}
 	}
-	next, err := workspace.ProposedAssignment(r.Project, before, d.category, d.rootPrefix(), false)
+	if m.workspacePath(d.space) == "" {
+		return "", errors.New(m.tr("Workspace is no longer available"))
+	}
+	next, err := workspace.ProposedAssignment(r.Project, before, d.space, d.rootPrefix(), d.keepPath())
 	if err != nil {
 		return "", err
 	}
-	return workspace.AssignmentPath(m.workspace, next), nil
+	return workspace.AssignmentPath(m.workspacePath(d.space), next), nil
 }
 
 func (m model) rootTabs(width int) (title string, previewStart int) {
@@ -134,17 +155,17 @@ type rootLayout struct {
 
 func (m model) rootLayout(width, height int) rootLayout {
 	d := m.dialog
-	if len(d.options) == 1 {
+	if len(d.options) == d.fixedOptions() {
 		return rootLayout{sample: m.pathSample(width, height)}
 	}
-	// One fixed choice, two borders, and at least one visible prefix.
+	// Fixed choices, two borders, and at least one visible prefix.
 	var sample []string
-	if height > 4 {
+	if height > 3+d.fixedOptions() {
 		sample = m.pathSample(width, height)
-		sample = sample[:min(len(sample), height-4)]
+		sample = sample[:min(len(sample), height-3-d.fixedOptions())]
 	}
-	count := min(len(d.options)-1, max(1, height-3-len(sample)))
-	return rootLayout{first: max(1, d.optionOffset(count)), count: count, sample: sample}
+	count := min(len(d.options)-d.fixedOptions(), max(1, height-2-d.fixedOptions()-len(sample)))
+	return rootLayout{first: max(d.fixedOptions(), d.optionOffset(count)), count: count, sample: sample}
 }
 
 func (m model) rootBoxWidth(width int) int {
@@ -168,7 +189,10 @@ func (m model) renderRootChoices(width, height int) []string {
 		value := compactProjectPath(clean(d.options[i]), boxWidth-6)
 		return style.Render(pad(" "+marker+value, boxWidth-2))
 	}
-	lines := []string{"  " + choice(0)}
+	var lines []string
+	for i := range d.fixedOptions() {
+		lines = append(lines, "  "+choice(i))
+	}
 	if layout.count > 0 {
 		var items []string
 		for i := layout.first; i < layout.first+layout.count; i++ {
@@ -263,7 +287,7 @@ func (m model) pathBlock(key domain.Key, width int) []string {
 	if r == nil {
 		appendText(key.String(), p.dashboardLabel.Render)
 	} else {
-		appendText(r.Instance+" · "+r.NamespacePath, p.dashboardLabel.Render)
+		appendText(r.SourceName()+" · "+r.NamespacePath, p.dashboardLabel.Render)
 	}
 	path, err := m.destination(r)
 	if err != nil {
@@ -368,13 +392,13 @@ func (m *model) rootMouse(msg tea.MouseMsg) {
 				return
 			}
 			layout := m.rootLayout(g.catalogWidth-2, m.modalHeight())
-			i := 0
-			if msg.Y != 1 {
-				// Row 2 is the frame title; prefix rows start at row 3.
-				if msg.Y < 3 || msg.Y >= 3+layout.count {
+			i := msg.Y - 1
+			if i >= d.fixedOptions() {
+				start := d.fixedOptions() + 2
+				if msg.Y < start || msg.Y >= start+layout.count {
 					return
 				}
-				i = layout.first + msg.Y - 3
+				i = layout.first + msg.Y - start
 			}
 			if i != d.cursor {
 				d.cursor, d.pathIndex, d.pathLine = i, 0, 0

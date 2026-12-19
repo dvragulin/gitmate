@@ -22,20 +22,21 @@ import (
 )
 
 type Config struct {
-	Version   int          `yaml:"version"`
-	Workspace Workspace    `yaml:"workspace"`
-	GitLab    InstanceList `yaml:"gitlab"`
-	GitHub    InstanceList `yaml:"github,omitempty"`
-	Workers   Workers      `yaml:"workers"`
-	Sync      Sync         `yaml:"sync"`
-	Tools     Tools        `yaml:"tools"`
-	Logging   Logging      `yaml:"logging"`
-	UI        UI           `yaml:"ui"`
+	Version    int          `yaml:"version"`
+	Workspaces []Workspace  `yaml:"workspaces"`
+	GitLab     InstanceList `yaml:"gitlab"`
+	GitHub     InstanceList `yaml:"github,omitempty"`
+	Workers    Workers      `yaml:"workers"`
+	Sync       Sync         `yaml:"sync"`
+	Tools      Tools        `yaml:"tools"`
+	Logging    Logging      `yaml:"logging"`
+	UI         UI           `yaml:"ui"`
 }
 
 type Workspace struct {
-	Root       string   `yaml:"root"`
-	Categories []string `yaml:"categories"`
+	Name    string `yaml:"name"`
+	Path    string `yaml:"path"`
+	Default bool   `yaml:"default,omitempty"`
 }
 
 const (
@@ -160,6 +161,7 @@ type UI struct {
 	CompactFolders    bool     `yaml:"compactFolders"`
 	DefaultTree       bool     `yaml:"defaultTree"`
 	ShowScrollbar     bool     `yaml:"showScrollbar"`
+	AutoScan          bool     `yaml:"autoScan"`
 	GroupDiskUsage    bool     `yaml:"groupDiskUsage"`
 	ShowDashboard     bool     `yaml:"showDashboard"`
 	LiveSearch        bool     `yaml:"liveSearch"`
@@ -181,7 +183,7 @@ type Paths struct {
 func Defaults() Config {
 	var cfg Config
 	cfg.Version = 1
-	cfg.Workspace = Workspace{Root: "~/GIT", Categories: []string{"work", "personal"}}
+	cfg.Workspaces = []Workspace{{Name: "default", Path: "~/GIT", Default: true}}
 	cfg.Workers = Workers{API: 8, Clone: 3, Fetch: 4}
 	cfg.Sync.Discovery = Period{Enabled: true, Interval: 15 * time.Minute, OnStartup: false}
 	cfg.Sync.Fetch = Period{Enabled: true, Interval: time.Hour, OnStartup: true}
@@ -202,7 +204,7 @@ func Defaults() Config {
 		Language: "en", Icons: "nerd", Skin: "auto",
 		Tabs:        []string{"projects", "local", "remote", "hidden", "outdated", "issues"},
 		DefaultTree: true, HighlightTreePath: true, TreeGuides: true, CompactFolders: true,
-		ShowDashboard: true, ShowScrollbar: true, GroupDiskUsage: true,
+		ShowDashboard: true, ShowScrollbar: true, GroupDiskUsage: true, AutoScan: true,
 		ScrollOffset: 3, SidebarWidth: 32, LiveSearch: true, EnableMouse: true,
 		Reactive: true, RefreshRate: time.Second,
 	}
@@ -268,6 +270,7 @@ func Load(path string) (Config, error) {
 	if err := ReadYAML(path, &cfg); err != nil {
 		return Config{}, err
 	}
+	cfg.normalizeWorkspaces()
 	for i := range cfg.GitLab.Instances {
 		if cfg.GitLab.Instances[i].CloneProtocol == "" {
 			cfg.GitLab.Instances[i].CloneProtocol = "ssh"
@@ -301,15 +304,35 @@ func (c Config) Validate() error {
 	if c.Version != 1 {
 		return fmt.Errorf("unsupported configuration version %d", c.Version)
 	}
-	if _, err := ExpandRoot(c.Workspace.Root); err != nil {
-		return err
+	if len(c.Workspaces) == 0 {
+		return errors.New("at least one workspace is required")
 	}
 	names := make(map[string]bool)
-	for _, name := range c.Workspace.Categories {
-		if !ValidSegment(name) || names[Fold(name)] {
-			return fmt.Errorf("invalid or duplicate category %q", name)
+	var roots []string
+	hasDefault := false
+	for _, w := range c.Workspaces {
+		if !ValidSegment(w.Name) || names[Fold(w.Name)] {
+			return fmt.Errorf("invalid or duplicate workspace %q", w.Name)
 		}
-		names[Fold(name)] = true
+		names[Fold(w.Name)] = true
+		if w.Default && hasDefault {
+			return errors.New("only one default workspace is allowed")
+		}
+		hasDefault = hasDefault || w.Default
+		root, err := ExpandRoot(w.Path)
+		if err != nil {
+			return err
+		}
+		root = Fold(root) + "/"
+		if strings.Contains(root, "/.git/") {
+			return errors.New("workspace cannot be inside .git")
+		}
+		for _, prev := range roots {
+			if strings.HasPrefix(root, prev) || strings.HasPrefix(prev, root) {
+				return fmt.Errorf("workspace %q overlaps another workspace", w.Name)
+			}
+		}
+		roots = append(roots, root)
 	}
 	clear(names)
 	for _, inst := range c.Sources() {
@@ -363,7 +386,7 @@ func (c Config) Validate() error {
 		return errors.New("ui.tabs needs at least one view")
 	}
 	for i, name := range c.UI.Tabs {
-		if !slices.Contains([]string{"projects", "local", "remote", "dirty", "outdated", "issues", "uncategorized", "selected", "hidden"}, name) || slices.Contains(c.UI.Tabs[:i], name) {
+		if !slices.Contains([]string{"projects", "local", "remote", "dirty", "outdated", "issues", "unassigned", "selected", "hidden"}, name) || slices.Contains(c.UI.Tabs[:i], name) {
 			return fmt.Errorf("invalid or duplicate catalog tab %q", name)
 		}
 	}
@@ -389,7 +412,7 @@ func ExpandRoot(raw string) (string, error) {
 		raw = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(raw, "~"), "/"))
 	}
 	if !filepath.IsAbs(raw) || filepath.Clean(raw) == string(filepath.Separator) || strings.ContainsRune(raw, 0) {
-		return "", errors.New("workspace.root must be an absolute directory path or start with ~/")
+		return "", errors.New("workspace path must be an absolute directory path or start with ~/")
 	}
 	return filepath.Clean(raw), nil
 }
@@ -457,8 +480,14 @@ func WriteYAML(path string, value any) error {
 	return writeYAML(path, value, true, nil)
 }
 
-// UpdateCategories merges just the category list into the latest configuration.
-func UpdateCategories(path string, expected Workspace, categories []string) error {
+func (c *Config) normalizeWorkspaces() {
+	if len(c.Workspaces) > 0 && !slices.ContainsFunc(c.Workspaces, func(w Workspace) bool { return w.Default }) {
+		c.Workspaces[0].Default = true
+	}
+}
+
+// UpdateWorkspaces preserves unrelated edits and refuses stale writes.
+func UpdateWorkspaces(path string, expected, next []Workspace) error {
 	original, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -471,37 +500,20 @@ func UpdateCategories(path string, expected Workspace, categories []string) erro
 	if err := doc.Decode(&cfg); err != nil {
 		return err
 	}
-	if cfg.Workspace.Root != expected.Root || !slices.Equal(cfg.Workspace.Categories, expected.Categories) {
-		return errors.New("workspace configuration changed on disk. Restart GitMate before editing categories")
+	cfg.normalizeWorkspaces()
+	if !slices.Equal(cfg.Workspaces, expected) {
+		return errors.New("workspace configuration changed on disk. Restart GitMate before editing workspaces")
 	}
-	node := doc.Content[0]
-	for _, field := range []string{"workspace", "categories"} {
-		if node.Kind != yaml.MappingNode {
-			return fmt.Errorf("cannot safely edit %s in this configuration", field)
-		}
-		var next *yaml.Node
-		for i := 0; i < len(node.Content); i += 2 {
-			if node.Content[i].Value == field {
-				next = node.Content[i+1]
-				break
-			}
-		}
-		if next == nil {
-			next = &yaml.Node{Kind: yaml.MappingNode}
-			node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: field}, next)
-		}
-		node = next
-	}
-	if node.Anchor != "" {
-		return errors.New("cannot replace an anchored category list")
-	}
-	var list yaml.Node
-	if err := list.Encode(categories); err != nil {
+	cfg.Workspaces = next
+	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	node.Kind, node.Tag, node.Content, node.Alias, node.Value = list.Kind, list.Tag, list.Content, nil, ""
-	cfg.Workspace.Categories = categories
-	if err := cfg.Validate(); err != nil {
+	root := doc.Content[0]
+	node, err := field(root, "workspaces")
+	if err != nil {
+		return err
+	}
+	if err = replaceField(node, next); err != nil {
 		return err
 	}
 	return writeYAML(path, &doc, true, original)

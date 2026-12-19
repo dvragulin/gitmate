@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"gitmate/internal/config"
 	"gitmate/internal/domain"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -13,7 +14,7 @@ import (
 func assignmentCatalog(n int) *model {
 	m := demoCatalog(n)
 	m.workspace = "/work"
-	m.snapshot.Categories = []string{"home"}
+	m.snapshot.Workspaces = []config.Workspace{{Name: "home", Path: "/work/home", Default: true}}
 	for i := range m.snapshot.Rows {
 		m.selected[m.snapshot.Rows[i].Key] = true
 	}
@@ -24,7 +25,7 @@ func assignmentCatalog(n int) *model {
 func TestRootGroupLivePreview(t *testing.T) {
 	m := assignmentCatalog(2)
 	first := &m.snapshot.Rows[0]
-	first.Assignment = &domain.Assignment{Key: first.Key, Category: "old", RelativePath: "custom/api"}
+	first.Assignment = &domain.Assignment{Key: first.Key, Workspace: "old", RelativePath: "custom/api"}
 	first.LocalPath = "/work/old/custom/api"
 	m.side.open = true
 	typeKey(m, "m")
@@ -67,7 +68,7 @@ func TestRootGroupLivePreview(t *testing.T) {
 func TestRootPreviewMixedCloneAndMouse(t *testing.T) {
 	m := assignmentCatalog(2)
 	first := &m.snapshot.Rows[0]
-	first.Assignment = &domain.Assignment{Key: first.Key, Category: "old", RelativePath: "kept"}
+	first.Assignment = &domain.Assignment{Key: first.Key, Workspace: "old", RelativePath: "kept"}
 	first.LocalPath = "/work/old/kept"
 	first.Repo = domain.Repository{}
 	typeKey(m, "c")
@@ -205,7 +206,7 @@ func TestRootPreviewExistingUnselectedPath(t *testing.T) {
 	m := assignmentCatalog(3)
 	a := &m.snapshot.Rows[2]
 	delete(m.selected, a.Key)
-	a.Assignment = &domain.Assignment{Key: a.Key, Category: "home", RelativePath: "dev/team"}
+	a.Assignment = &domain.Assignment{Key: a.Key, Workspace: "home", RelativePath: "dev/team"}
 	typeKey(m, "m")
 	pressKey(m, tea.KeyEnter)
 	if len(m.dialog.pathIssues) != 2 || len(m.dialog.pathOrder) != 2 {

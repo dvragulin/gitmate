@@ -30,6 +30,12 @@ func batchReason(kind string, r *domain.Row) string {
 	if kind == "hide" || kind == "restore" {
 		return ""
 	}
+	if r.WorkspaceOffline && kind != "clone" {
+		return "Offline"
+	}
+	if (kind == "fetch" || kind == "sync" || kind == "pull") && r.Assignment != nil && (r.Assignment.LocalOnly || strings.HasPrefix(r.Assignment.Origin, "digest/")) {
+		return "No supported Git origin"
+	}
 	if r.Checking {
 		return "Checking"
 	}
@@ -77,7 +83,7 @@ func (m model) reviewBatch(kind string, keys []domain.Key) *batchReview {
 		r := m.row(k)
 		name := k.String()
 		if r != nil {
-			name = k.Instance + "  " + r.NamespacePath
+			name = r.SourceName() + "  " + r.NamespacePath
 			if !m.includeProject(*r) {
 				outside++
 			}
@@ -95,7 +101,7 @@ func (m model) reviewBatch(kind string, keys []domain.Key) *batchReview {
 		switch kind {
 		case "clone":
 			if r.Assignment == nil {
-				name += " → " + m.tr("Choose category")
+				name += " → " + m.tr("Choose workspace")
 			} else {
 				name += " → " + r.LocalPath
 			}

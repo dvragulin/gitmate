@@ -162,27 +162,50 @@ func HTTPURL(value string) bool {
 }
 
 func OriginEqual(a, b string) bool {
-	if ValidateURL(a, "") != nil || ValidateURL(b, "") != nil {
-		return false
+	key := OriginKey(a)
+	return key != "" && key == OriginKey(b)
+}
+
+func OriginKey(value string) string {
+	if ValidateURL(value, "") != nil {
+		return ""
 	}
-	normalize := func(value string) string {
-		if matches := scpURL.FindStringSubmatch(value); matches != nil && !strings.Contains(value, "://") {
-			value = "ssh://" + matches[1] + matches[2] + "/" + strings.TrimPrefix(matches[3], "/")
-		}
-		u, _ := url.Parse(value)
-		u.Host = strings.ToLower(u.Host)
-		if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") ||
-			(u.Scheme == "ssh" && u.Port() == "22") {
-			u.Host = strings.ToLower(u.Hostname())
-			if strings.Contains(u.Host, ":") {
-				u.Host = "[" + u.Host + "]"
-			}
-		}
-		u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")
-		u.RawPath = ""
-		return u.String()
+	if matches := scpURL.FindStringSubmatch(value); matches != nil && !strings.Contains(value, "://") {
+		value = "ssh://" + matches[1] + matches[2] + "/" + strings.TrimPrefix(matches[3], "/")
 	}
-	return normalize(a) == normalize(b)
+	u, _ := url.Parse(value)
+	u.Host = strings.ToLower(u.Host)
+	if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") ||
+		(u.Scheme == "ssh" && u.Port() == "22") {
+		u.Host = strings.ToLower(u.Hostname())
+		if strings.Contains(u.Host, ":") {
+			u.Host = "[" + u.Host + "]"
+		}
+	}
+	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")
+	u.RawPath = ""
+	return u.String()
+}
+
+// InspectOrigin never persists unsupported URLs, which may contain credentials.
+// An empty value is reserved for a checkout with no origin.
+func (m Manager) InspectOrigin(ctx context.Context, path string) (string, error) {
+	out, err := m.command(ctx, "origin", path, "remote")
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(strings.Fields(string(out)), "origin") {
+		return "", nil
+	}
+	out, err = m.command(ctx, "origin", path, "config", "--get-all", "remote.origin.url")
+	if err != nil {
+		return "", err
+	}
+	origin := strings.TrimSuffix(string(out), "\n")
+	if ValidateURL(origin, "") != nil {
+		return fmt.Sprintf("digest/%x", sha256.Sum256(out)), nil
+	}
+	return origin, nil
 }
 
 func (m Manager) Clone(ctx context.Context, remote, destination string) error {
@@ -204,6 +227,16 @@ func (m Manager) Verify(ctx context.Context, path string, expected []string) err
 	}
 	if strings.TrimSuffix(string(out), "\n") != path {
 		return errors.New("Git points to a worktree outside the project directory")
+	}
+	if len(expected) == 0 || len(expected) == 1 && strings.HasPrefix(expected[0], "digest/") {
+		origin, err := m.InspectOrigin(ctx, path)
+		if err != nil {
+			return err
+		}
+		if len(expected) == 0 && origin == "" || slices.Contains(expected, origin) {
+			return nil
+		}
+		return errors.New("local Git origin changed")
 	}
 	out, err = m.command(ctx, "origin", path, "config", "--get-all", "remote.origin.url")
 	if err != nil {

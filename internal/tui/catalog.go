@@ -12,7 +12,7 @@ import (
 )
 
 var projectColumns = []column{
-	{"PROJECT", "PROJECT", 0, 42}, {"INSTANCE", "SOURCE", 1, 10}, {"CATEGORY", "CATEGORY", 2, 13},
+	{"PROJECT", "PROJECT", 0, 42}, {"INSTANCE", "SOURCE", 1, 10}, {"WORKSPACE", "WORKSPACE", 2, 13},
 	{"STATUS", "State", 3, 16}, {"BRANCH", "BRANCH", 4, 15}, {"GIT", "GIT", 5, 11},
 	{"FETCH", "LAST FETCH", 6, 12}, {"ACTIVITY", "ACTIVITY", 7, 12}, {"VISIBILITY", "VISIBILITY", 8, 10}, {"PATH", "LOCAL PATH", 9, 25},
 }
@@ -37,7 +37,7 @@ func projectState(row domain.Row) string {
 		switch f {
 		case "ERROR", "CLONING", "DELETING", "QUEUED", "FETCHING", "PULLING":
 			states = append([]string{titleCase(f)}, states...)
-		case "REMOTE", "ARCHIVED", "UNAVAILABLE", "MISSING", "CHECKING", "NO UPSTREAM", "DETACHED":
+		case "OFFLINE", "LOCAL ONLY", "UNLINKED", "REMOTE", "ARCHIVED", "UNAVAILABLE", "MISSING", "CHECKING", "NO UPSTREAM", "DETACHED":
 			states = append(states, titleCase(f))
 		}
 	}

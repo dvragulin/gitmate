@@ -16,11 +16,11 @@ type expression struct {
 	boolean, exclude, fuzzy bool
 }
 
-var filterFields = []string{"instance", "category", "status", "local", "archived", "provider", "branch", "path"}
+var filterFields = []string{"instance", "workspace", "status", "local", "archived", "provider", "branch", "path"}
 
 var filterStatuses = []string{
 	"remote", "checking", "missing", "queued", "deleting", "cloning", "synced", "fetching", "pulling", "error", "stale",
-	"unavailable", "archived", "no_upstream", "detached", "dirty", "outdated", "ahead",
+	"offline", "local_only", "unlinked", "unavailable", "archived", "no_upstream", "detached", "dirty", "outdated", "ahead",
 }
 
 func parseFilter(text string) ([]expression, error) { return (&model{}).parseFilter(text) }
@@ -47,7 +47,7 @@ func (m *model) parseFilter(text string) ([]expression, error) {
 		}
 		expr := expression{field: field, value: value, exclude: exclude}
 		switch field {
-		case "instance", "category", "provider", "branch", "path":
+		case "instance", "workspace", "provider", "branch", "path":
 		case "status":
 			if !slices.Contains(filterStatuses, value) {
 				return nil, errors.New(m.trf("unknown status %q", value))
@@ -73,15 +73,15 @@ func matchScore(row domain.Row, filter []expression) (bool, int) {
 		var match bool
 		switch expr.field {
 		case "instance":
-			match = strings.EqualFold(row.Instance, expr.value)
+			match = strings.EqualFold(row.SourceName(), expr.value)
 		case "provider":
 			match = strings.EqualFold(row.Provider, expr.value) || row.Provider == "" && expr.value == "gitlab"
 		case "branch":
 			match = strings.Contains(strings.ToLower(row.Repo.Git.Branch), expr.value)
 		case "path":
 			match = strings.Contains(strings.ToLower(row.LocalPath), expr.value)
-		case "category":
-			match = strings.EqualFold(row.Category(), expr.value)
+		case "workspace":
+			match = strings.EqualFold(row.Workspace(), expr.value)
 		case "status":
 			match = row.Status(expr.value)
 		case "local":

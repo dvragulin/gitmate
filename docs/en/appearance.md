@@ -37,19 +37,19 @@ ui:
 
 Use `:columns` to toggle columns with `Space` and reorder them with `J` and `K`. Save with `Ctrl+S`. The optional files below live next to `config.yaml`. Use a separate file for each block.
 
-**`views.yaml`** sets the columns for Projects. `INSTANCE` is displayed as Source and `STATUS` as State.
+**`views.yaml`** sets the columns for Projects. `INSTANCE` is displayed as Source and `STATUS` as State. With one configured workspace, GitMate hides the `WORKSPACE` column automatically.
 
 ```yaml
 views:
   projects:
-    columns: [PROJECT, BRANCH, GIT, INSTANCE, CATEGORY, STATUS]
+    columns: [PROJECT, BRANCH, GIT, INSTANCE, WORKSPACE, STATUS]
 ```
 
-**`aliases.yaml`** makes `:work` open the workspace.
+**`aliases.yaml`** makes `:work` open the assigned paths in the workspace named `work`.
 
 ```yaml
 aliases:
-  work: workspace
+  work: workspace work
 ```
 
 **`hotkeys.yaml`** binds `Shift+1` (`!` on a US keyboard) to the queue.

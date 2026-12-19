@@ -99,7 +99,7 @@ func (m *model) modalMouse(msg tea.MouseMsg) tea.Cmd {
 		if y >= headers && i < len(names) {
 			d.cursor = i
 		}
-	case "assign-category":
+	case "assign-space":
 		if i := msg.Y - 1 + d.offset; msg.Y > 0 && i < len(d.options) {
 			d.cursor = i
 		}

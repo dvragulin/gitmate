@@ -12,7 +12,7 @@ import (
 // Demo uses the normal UI with an in-memory catalog and no application backend.
 func Demo(version, language string) Session {
 	now := time.Now()
-	state := app.Snapshot{RowsVersion: 1, Categories: []string{"work", "personal"}, Instances: []domain.InstanceState{
+	state := app.Snapshot{RowsVersion: 1, Workspaces: []config.Workspace{{Name: "work", Path: "/workspace/GIT/work", Default: true}, {Name: "personal", Path: "/workspace/GIT/personal"}}, Instances: []domain.InstanceState{
 		{Name: "acme", Provider: config.GitLabProvider, Status: "ONLINE", LastSuccess: now.Add(-4 * time.Minute), NextDiscovery: now.Add(11 * time.Minute)},
 		{Name: "demo", Provider: config.GitHubProvider, Status: "ONLINE", LastSuccess: now.Add(-12 * time.Minute), NextDiscovery: now.Add(3 * time.Minute)},
 	}}
@@ -24,9 +24,9 @@ func Demo(version, language string) Session {
 		"team/examples", "team/playground", "team/sdk", "team/templates",
 	}
 	for i, full := range paths {
-		source, provider, category := "acme", config.GitLabProvider, "work"
+		source, provider, space := "acme", config.GitLabProvider, "work"
 		if path.Dir(full) == "team" {
-			source, provider, category = "demo", config.GitHubProvider, "personal"
+			source, provider, space = "demo", config.GitHubProvider, "personal"
 		}
 		key := domain.Key{Instance: source, ProjectID: int64(i + 1)}
 		name := path.Base(full)
@@ -37,8 +37,8 @@ func Demo(version, language string) Session {
 			Web:         "https://example.org/" + full, LastActivity: now.Add(-time.Duration(i+1) * time.Hour),
 		}}
 		if i%3 != 2 {
-			r.Assignment = &domain.Assignment{Key: key, Category: category, RelativePath: full, Managed: true}
-			r.LocalPath = path.Join("/workspace/GIT", category, full)
+			r.Assignment = &domain.Assignment{Key: key, Workspace: space, RelativePath: full, Managed: true}
+			r.LocalPath = path.Join("/workspace/GIT", space, full)
 			r.Repo = domain.Repository{Key: key, Present: true, LastFetch: now.Add(-10 * time.Minute), Git: domain.GitStatus{Branch: "main", Upstream: "origin/main"}}
 			switch i {
 			case 1, 9:

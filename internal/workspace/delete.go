@@ -195,7 +195,7 @@ func (w *Workspace) finishDelete(d deletion) (bool, error) {
 		// The assignment was already removed before the journal was cleared.
 		a = t.Assignment
 	}
-	if a != t.Assignment || !config.ValidInstance(a.Instance) || a.ProjectID <= 0 || !config.ValidSegment(a.Category) || !validRelative(a.RelativePath) || t.Path != w.Path(a) || t.Missing() ||
+	if a != t.Assignment || !config.ValidInstance(a.Instance) || a.ProjectID == 0 || !config.ValidSegment(a.Workspace) || !validRelative(a.RelativePath) || t.Path != w.Path(a) || t.Missing() ||
 		filepath.Dir(d.Staged) != filepath.Dir(t.Path) || !strings.HasPrefix(filepath.Base(d.Staged), deletePrefix) {
 		return false, errors.New("cannot verify interrupted checkout deletion")
 	}

@@ -26,7 +26,7 @@ func (m *model) confirmProjects(kind string, keys []domain.Key) {
 	for _, key := range keys {
 		line := key.String()
 		if r := m.row(key); r != nil {
-			line = r.Instance + "  " + r.NamespacePath
+			line = r.SourceName() + "  " + r.NamespacePath
 			if kind == "clone" && r.LocalPath != "" {
 				line += "\n  → " + r.LocalPath
 			}
@@ -59,14 +59,21 @@ func (m *model) confirmProjects(kind string, keys []domain.Key) {
 }
 
 func (m *model) assign(keys, cloneAfter []domain.Key) {
-	if len(m.snapshot.Categories) == 0 {
-		m.notice = "Press n in :categories to create a category"
+	if len(m.workspaceNames()) == 0 {
+		m.notice = "Press n in :workspaces to create a workspace"
 		return
 	}
-	m.dialog = &dialog{kind: "assign-category", title: m.trf("Category · %d", len(keys)),
-		keys: keys, cloneAfter: cloneAfter, options: slices.Clone(m.snapshot.Categories)}
+	m.dialog = &dialog{kind: "assign-space", title: m.trf("Workspace · %d", len(keys)),
+		keys: keys, cloneAfter: cloneAfter, options: m.workspaceNames()}
 	if row := m.row(keys[0]); row != nil {
-		m.dialog.cursor = max(0, slices.Index(m.dialog.options, row.Category()))
+		for i, root := range m.snapshot.Workspaces {
+			if root.Default {
+				m.dialog.cursor = i
+			}
+		}
+		if i := slices.Index(m.dialog.options, row.Workspace()); i >= 0 {
+			m.dialog.cursor = i
+		}
 		m.dialog.offset = max(0, m.dialog.cursor-m.modalHeight()+1)
 	}
 }
@@ -136,6 +143,7 @@ func (m *model) dialogKey(key string) tea.Cmd {
 		if d.kind == "confirm" && (key == "enter" || key == "y") {
 			m.dialog = nil
 			if d.visibility {
+				m.waitLabel = "Saving visibility"
 				m.busy = true
 			}
 			if d.gitAction != "" {
@@ -149,7 +157,7 @@ func (m *model) dialogKey(key string) tea.Cmd {
 		}
 		lines := m.wrappedDialogLines()
 		d.offset = moveOffset(key, d.offset, len(lines), m.modalHeight())
-	case "assign-category", "assign-root":
+	case "assign-space", "assign-root":
 		if d.kind == "assign-root" {
 			switch key {
 			case "[", "]", "tab", "shift+tab":
@@ -162,10 +170,14 @@ func (m *model) dialogKey(key string) tea.Cmd {
 			}
 		}
 		if key == "enter" {
-			if d.kind == "assign-category" {
-				d.category = d.options[d.cursor]
+			if d.kind == "assign-space" {
+				d.space = d.options[d.cursor]
 				d.kind, d.title, d.cursor, d.offset = "assign-root", m.tr("Root group for the local path"), 0, 0
 				d.options = append([]string{m.tr("Full repository path")}, m.commonRoots(d.keys)...)
+				d.canKeep = len(d.cloneAfter) == 0 && !slices.ContainsFunc(d.keys, func(key domain.Key) bool { row := m.row(key); return row == nil || row.Assignment == nil })
+				if d.canKeep {
+					d.options = append([]string{m.tr("Keep relative path")}, d.options...)
+				}
 				m.refreshPathIssues()
 				return nil
 			}
@@ -174,10 +186,11 @@ func (m *model) dialogKey(key string) tea.Cmd {
 				return nil
 			}
 			namespace := d.rootPrefix()
+			m.waitLabel = "Checking paths"
 			m.dialog = nil
 			m.busy = true
 			return func() tea.Msg {
-				plan, err := m.core.PlanAssign(d.keys, d.category, namespace, false)
+				plan, err := m.core.PlanAssign(d.keys, d.space, namespace, d.keepPath())
 				return planMsg{plan: plan, cloneAfter: d.cloneAfter, err: err}
 			}
 		}

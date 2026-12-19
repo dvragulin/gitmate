@@ -38,7 +38,7 @@ func (w *Workspace) PrepareClone(key domain.Key, operationID int64, origin strin
 	}
 	a, ok := w.items[key]
 	if !ok {
-		return c, errors.New("assign a category to this project")
+		return c, errors.New("assign a workspace to this project")
 	}
 	if _, err := os.Lstat(w.deleteJournal(key)); err == nil {
 		return c, errors.New("an interrupted deletion requires review")
@@ -182,7 +182,7 @@ func (w *Workspace) Recover() []Recovery {
 	if err == nil {
 		for _, c := range plan.Changes {
 			if c.To != w.Path(c.After) || c.Move && c.From != w.Path(c.Before) {
-				err = errors.New("the recovery journal refers to a different workspace.root")
+				err = errors.New("the recovery journal refers to a different workspace path")
 				break
 			}
 			for _, path := range []string{c.From, c.To} {

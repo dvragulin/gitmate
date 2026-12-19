@@ -277,10 +277,22 @@ type column struct {
 }
 
 func (m model) columns() []column {
+	cols := m.configuredColumns()
+	if hasProjects(m.view) && len(m.snapshot.Workspaces) == 1 {
+		if i := indexColumn(cols, "WORKSPACE"); i >= 0 {
+			cols = append(cols[:i:i], cols[i+1:]...)
+			if len(cols) == 0 {
+				return projectColumns[:1]
+			}
+		}
+	}
+	return cols
+}
+func (m model) configuredColumns() []column {
 	var cols []column
 	switch m.view {
-	case "categories":
-		cols = []column{{"CATEGORY", "CATEGORY", 0, 56}, {"PROJECTS", "PROJECTS", 1, 22}, {"LOCAL", "LOCAL", 2, 22}}
+	case "workspaces":
+		cols = []column{{"WORKSPACE", "WORKSPACE", 0, 21}, {"PATH", "PATH", 3, 45}, {"PROJECTS", "PROJECTS", 1, 12}, {"LOCAL", "LOCAL", 2, 10}, {"STATUS", "State", 4, 12}}
 	case "instances":
 		cols = []column{{"INSTANCE", "SOURCE", 0, 19}, {"STATUS", "State", 1, 22}, {"LAST_SUCCESS", "LAST SUCCESS", 2, 24},
 			{"URL", "URL", 3, 16}, {"ERROR", "ERROR", 4, 19}}
@@ -378,7 +390,7 @@ func projectColumnWidths(cols []column, width int) []int {
 		switch col.key {
 		case "INSTANCE":
 			widths[i] = 9
-		case "CATEGORY":
+		case "WORKSPACE":
 			widths[i] = 15
 		case "STATUS":
 			widths[i] = 18
@@ -405,7 +417,7 @@ func projectColumnWidths(cols []column, width int) []int {
 	for _, part := range []struct {
 		key      string
 		minWidth int
-	}{{"BRANCH", 8}, {"GIT", 3}, {"STATUS", 10}, {"CATEGORY", 10}, {"INSTANCE", 6}} {
+	}{{"BRANCH", 8}, {"GIT", 3}, {"STATUS", 10}, {"WORKSPACE", 10}, {"INSTANCE", 6}} {
 		if remaining >= minProject {
 			break
 		}
@@ -564,7 +576,7 @@ func (m model) renderTable(width, height int) []string {
 				if e.row != nil && e.row.Archived {
 					style = p.archived
 				}
-			case catalog && cols[j].key == "CATEGORY":
+			case catalog && cols[j].key == "WORKSPACE":
 				style = p.menu
 			case catalog && cols[j].key != "PROJECT":
 				style = p.body
@@ -868,8 +880,8 @@ func (m model) promptPanel() []string {
 	switch m.mode {
 	case "":
 		label := ":" + m.view
-		if m.category != "" {
-			label += " " + m.category
+		if m.space != "" {
+			label += " " + m.space
 		}
 		if m.query != "" && hasProjects(m.view) {
 			label += " / " + m.query
@@ -893,10 +905,12 @@ func (m model) promptPanel() []string {
 		title = "Terminal"
 	case "editor":
 		title = "Editor"
-	case "new-category":
-		title = "New category"
-	case "rename-category":
-		title = "Rename category"
+	case "workspace-path":
+		title = "Workspace path"
+	case "new-space":
+		title = "New workspace"
+	case "edit-workspace":
+		title = "Edit workspace"
 	}
 	if m.mode != "" {
 		input := m.input
@@ -911,6 +925,12 @@ func (m model) promptPanel() []string {
 		}
 		if m.notice != "" && notice == "" {
 			notice = p.warning.Render(" " + clean(m.tr(m.notice)) + " ")
+		}
+	}
+	if m.mode == "" {
+		if bar := m.waitingBar(time.Now(), m.width-5); bar != "" {
+			content = bar
+			title = "Progress"
 		}
 	}
 	body := []string{p.prompt.Render(" ") + content}
@@ -1054,7 +1074,7 @@ func (m model) contextActions() []shortcut {
 		if m.view == "hidden" {
 			action = "unhide selected"
 		}
-		selectedActions = append(selectedActions, shortcut{"h", action}, shortcut{"Esc", "clear"}, shortcut{"m", "category"})
+		selectedActions = append(selectedActions, shortcut{"h", action}, shortcut{"Esc", "clear"}, shortcut{"m", "workspace"})
 		if m.localSelected > 0 {
 			selectedActions = append(selectedActions, shortcut{"F", "fetch"}, shortcut{"p", "pull"}, shortcut{"d", "delete local"})
 		}
@@ -1098,8 +1118,8 @@ func (m model) contextActions() []shortcut {
 			keys = append(keys, shortcut{"Space", selectAction})
 		}
 		return append(keys, shortcut{"←/→", "navigate"}, shortcut{"z/Z", "fold / expand"})
-	case active.category != "":
-		return []shortcut{{"Enter", "view projects"}, {"n", "create"}, {"R", "rename"}, {"d", "delete empty"}}
+	case active.space != "":
+		return []shortcut{{"Enter", "view projects"}, {"n", "create"}, {"e", "edit"}, {"s", "scan"}, {"D", "default"}, {"d", "remove"}}
 	case active.operation > 0:
 		keys := []shortcut{{"Enter", "operation details"}}
 		if active.activeOp {
@@ -1108,8 +1128,8 @@ func (m model) contextActions() []shortcut {
 		return keys
 	case active.command != "":
 		return []shortcut{{"Enter", "open view"}, {"j/k", "choose command"}}
-	case m.view == "categories":
-		return []shortcut{{"n", "create category"}}
+	case m.view == "workspaces":
+		return []shortcut{{"n", "create workspace"}}
 	case hasProjects(m.view) || m.view == "instances":
 		return []shortcut{{"r", "refresh catalog"}}
 	default:

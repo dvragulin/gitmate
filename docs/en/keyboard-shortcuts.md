@@ -43,7 +43,8 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | `Ctrl+A` / `i` | Select all matching projects or invert selection |
 | `Alt+Space` | Clear selection under the focused folder |
 | `Esc` / `a C` | Clear selection in the catalog or via Actions |
-| `h` / `H` | Hide the selection or restore it in Hidden, toggle archived projects |
+| `h` | Hide selected rows. In `:hidden`, restore the selected rows |
+| `H` | Toggle archived projects outside `:hidden` |
 | `u` | Undo the last hide |
 | `Drag` | Resize lower panels by their borders or columns by the header divider |
 
@@ -52,7 +53,8 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | Key | Action |
 | --- | --- |
 | `r` | Refresh the server catalog from panel 1 |
-| `m` / `c` | Assign a category and local path, clone selected projects |
+| `m` | Assign a destination or [move selected checkouts](workspace.md#moving-checkouts) |
+| `c` | Clone selected projects, choosing destinations for unassigned projects |
 | `F` / `p` | Fetch origin refs, review and confirm a fast-forward Pull |
 | `d` | Review permanent local deletion or forget a missing checkout |
 | `a` / `Ctrl+K` | Open repository actions or search context actions |
@@ -60,7 +62,7 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | `a u` | Configure the upstream branch |
 | `a s` | Fetch and pull with fast-forward only |
 | `a P` / `a D` | Prune stale origin refs or clean merged local branches |
-| `a a` / `a h` | Assign a category or hide and restore projects |
+| `a a` / `a h` | Choose a workspace or hide and restore projects |
 | `a Y` / `a B` | Copy selected paths or open the focused project in the browser |
 | `l` / `e` / `t` | Open Lazygit, editor or terminal for a local project |
 | `o` / `b` / `y` | Open the file manager, open the browser or copy a path |
@@ -76,7 +78,9 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | `Enter` / `Esc` | Apply or cancel input |
 | `←` / `→` | Choose a button in a confirmation dialog |
 | `y` / `n` | Confirm or cancel in Pull, delete and batch review dialogs |
-| `n` / `R` / `d` | In `:categories` create, rename or delete an empty category |
+| `Enter` | In `:workspaces` open the highlighted workspace |
+| `n` / `e` / `d` | In `:workspaces` add, edit or detach a workspace. Files stay on disk |
+| `s` / `D` | In `:workspaces` scan the selected workspace or make it the default |
 | `Space` / `←` / `→` | Change a setting or toggle a column |
 | `J` / `K` | Move a column down or up in `:columns` |
 | `e` / `r` | In settings edit a custom launcher or reset options |

@@ -51,7 +51,7 @@ func (m model) repositoryActions() []actionItem {
 			add("D", "Clean merged branches", local)
 		}
 		group("Organization")
-		add("a", "Assign a category", n)
+		add("a", "Assign a workspace", n)
 		add("h", verb, n)
 		if local > 0 {
 			add("Y", "Copy paths", local)
@@ -100,7 +100,7 @@ func (m *model) openActions() {
 	m.dialog = &dialog{kind: "actions-menu", title: m.tr("Actions") + " · " + m.trf("Selected: %d", len(m.selected)), actions: items, allActions: items, unavailable: unavailable, keys: m.keys(), targetID: m.current().id, cursor: max(0, i)}
 }
 
-var sortFields = []string{"Project", "Source", "Category", "State", "Branch", "Commits behind", "Last fetch", "Last activity", "Visibility", "Local path"}
+var sortFields = []string{"Project", "Source", "Workspace", "State", "Branch", "Commits behind", "Last fetch", "Last activity", "Visibility", "Local path"}
 
 func (m *model) openSort() {
 	d := &dialog{kind: "sort", title: m.tr("Sort by"), cursor: m.sortBy}

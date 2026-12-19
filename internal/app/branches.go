@@ -66,7 +66,7 @@ func (a *App) inspectBranches(ctx context.Context, r *BranchReview, kind string)
 	if err != nil {
 		return err
 	}
-	p, err := a.store.Project(ctx, r.Key)
+	p, err := a.project(ctx, r.Key)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (a *App) RunBranches(jobs []BranchJob) error {
 	for _, job := range jobs {
 		key, action := job.Key, job.Action
 		if action.Fetch || action.Kind == "sync" {
-			if err := check(key.Instance); err != nil {
+			if err := check(a.source(key)); err != nil {
 				failures = append(failures, fmt.Errorf("%s: %w", key, err))
 				continue
 			}
@@ -96,7 +96,7 @@ func (a *App) RunBranches(jobs []BranchJob) error {
 			if err != nil {
 				return err
 			}
-			p, err := a.store.Project(ctx, key)
+			p, err := a.project(ctx, key)
 			if err != nil {
 				return err
 			}

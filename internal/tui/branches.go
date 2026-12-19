@@ -206,7 +206,7 @@ func (m *model) reviewBranches(d *dialog) {
 		r, p := m.row(key), byKey[key]
 		name := key.String()
 		if r != nil {
-			name = key.Instance + "  " + r.NamespacePath
+			name = r.SourceName() + "  " + r.NamespacePath
 			if !m.includeProject(*r) {
 				review.outside++
 			}

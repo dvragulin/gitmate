@@ -1,0 +1,21 @@
+# Copy these sections into config.yaml. Set each path to a directory
+# containing repositories. Do not list a parent alongside its children.
+version: 1
+workspaces:
+  - name: work
+    path: ~/GIT/work
+    default: true
+  - name: personal
+    path: ~/GIT/personal
+  - name: platform
+    path: ~/GIT/platform
+  - name: experiments
+    path: ~/Development/sandbox
+  - name: upstream
+    path: ~/Sources/upstream
+
+ui:
+  autoScan: true
+  defaultTree: true
+  groupDiskUsage: true
+  language: en

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"gitmate/internal/domain"
@@ -36,21 +37,55 @@ func (a *App) inspectDeletion(ctx context.Context, k domain.Key) (CheckoutDeleti
 	return CheckoutDeletion{target, status, fingerprint}, err
 }
 
-func (a *App) PlanDelete(ctx context.Context, keys []domain.Key) ([]CheckoutDeletion, error) {
+func (a *App) PlanDelete(ctx context.Context, keys []domain.Key, progress func(int)) ([]CheckoutDeletion, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(a.ctx, cancel)
 	defer stop()
-	var plans []CheckoutDeletion
-	for _, key := range uniqueKeys(keys) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		plan, err := a.inspectDeletion(ctx, key)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", key, err)
-		}
-		plans = append(plans, plan)
+	keys = uniqueKeys(keys)
+	plans := make([]CheckoutDeletion, len(keys))
+	// Verify independent folders concurrently but preserve the exact review
+	// order. Only the read-only review runs in parallel, never deletion.
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var first error
+	next, done := 0, 0
+	for range min(4, len(keys)) {
+		wg.Go(func() {
+			for {
+				mu.Lock()
+				if next >= len(keys) || ctx.Err() != nil {
+					mu.Unlock()
+					return
+				}
+				i := next
+				next++
+				mu.Unlock()
+				plan, err := a.inspectDeletion(ctx, keys[i])
+				mu.Lock()
+				if err != nil {
+					if first == nil {
+						first = fmt.Errorf("%s: %w", keys[i], err)
+						cancel()
+					}
+					mu.Unlock()
+					return
+				}
+				plans[i] = plan
+				done++
+				if progress != nil {
+					progress(done)
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if first != nil {
+		return nil, first
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return plans, nil
 }

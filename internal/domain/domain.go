@@ -32,7 +32,9 @@ type Group struct {
 
 type Assignment struct {
 	Key           `yaml:",inline"`
-	Category      string `yaml:"category"`
+	Workspace     string `yaml:"workspace"`
+	WorkspacePath string `yaml:"workspace_path"`
+	LocalOnly     bool   `yaml:"local_only,omitempty"`
 	NamespaceRoot string `yaml:"namespace_root,omitempty"`
 	RelativePath  string `yaml:"relative_path"`
 	Managed       bool   `yaml:"managed"`
@@ -82,6 +84,9 @@ type InstanceState struct {
 }
 
 type Row struct {
+	RemoteKey        Key
+	Multiple         bool
+	WorkspaceOffline bool
 	Project
 	Assignment                     *Assignment
 	Repo                           Repository
@@ -90,9 +95,18 @@ type Row struct {
 	Operation                      *Operation
 }
 
+func (r Row) SourceName() string {
+	if r.RemoteKey.Instance != "" {
+		return r.RemoteKey.Instance
+	}
+	return r.Instance
+}
+
 func (r Row) Flags() []string {
 	var flags []string
-	if r.Checking {
+	if r.WorkspaceOffline {
+		flags = append(flags, "OFFLINE")
+	} else if r.Checking {
 		flags = append(flags, "CHECKING")
 	} else if !r.Repo.Present && r.Repo.StatusError == "" {
 		if r.Assignment != nil && r.Assignment.Managed {
@@ -101,6 +115,13 @@ func (r Row) Flags() []string {
 			flags = append(flags, "REMOTE")
 		}
 	} else if r.Repo.Present && r.Repo.StatusError == "" {
+		if r.ProjectID < 0 && r.RemoteKey.Instance == "" && r.Assignment != nil {
+			if r.Assignment.LocalOnly {
+				flags = append(flags, "LOCAL ONLY")
+			} else {
+				flags = append(flags, "UNLINKED")
+			}
+		}
 		git := r.Repo.Git
 		switch {
 		case git.Detached:
@@ -150,9 +171,9 @@ func (r Row) Flags() []string {
 	return flags
 }
 
-func (r Row) Category() string {
+func (r Row) Workspace() string {
 	if r.Assignment != nil {
-		return r.Assignment.Category
+		return r.Assignment.Workspace
 	}
 	return ""
 }

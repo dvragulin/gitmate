@@ -91,7 +91,7 @@ func TestAllCommandsAndKeyboardHelp(t *testing.T) {
 		pressKey(m, tea.KeyEsc)
 	}
 	pressKey(m, tea.KeyCtrlK)
-	for _, cmd := range []string{"projects", "category", "gitlab", "workspace", "logs", "mine", "quit"} {
+	for _, cmd := range []string{"projects", "workspaces", "gitlab", "workspace", "logs", "mine", "quit"} {
 		typeKey(m, ":"+cmd)
 		if !strings.Contains(ansi.Strip(m.View()), "› :"+cmd) {
 			t.Fatalf("action palette is missing %q", cmd)

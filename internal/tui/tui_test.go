@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gitmate/internal/app"
+	"gitmate/internal/config"
 	"gitmate/internal/domain"
 	"gitmate/internal/scheduler"
 	"gitmate/internal/workspace"
@@ -19,10 +20,10 @@ func TestFilter(t *testing.T) {
 	r := domain.Row{
 		Project: domain.Project{Key: domain.Key{Instance: "Example", ProjectID: 1}, Name: "Gateway",
 			NamespacePath: "acme/mesh/gateway", Description: "Edge ingress", Topics: []string{"Networks"}, Archived: true},
-		Assignment: &domain.Assignment{Category: "Platform"},
+		Assignment: &domain.Assignment{Workspace: "Platform"},
 		Repo:       domain.Repository{Present: true, Git: domain.GitStatus{Dirty: true, Behind: 3}},
 	}
-	for _, input := range []string{"MESH instance:example category:platform local:true archived:true status:dirty",
+	for _, input := range []string{"MESH instance:example workspace:platform local:true archived:true status:dirty",
 		"networks ingress status:outdated", "status:archived"} {
 		f, err := parseFilter(input)
 		if err != nil || !matches(r, f) {
@@ -35,7 +36,7 @@ func TestFilter(t *testing.T) {
 			t.Errorf("%q unexpectedly matched (%v)", input, err)
 		}
 	}
-	for _, input := range []string{"local:yes", "archive:true", "instance:", "status:bad", "category:x archived:0"} {
+	for _, input := range []string{"local:yes", "archive:true", "instance:", "status:bad", "space:x archived:0"} {
 		if _, err := parseFilter(input); err == nil {
 			t.Errorf("%q was accepted", input)
 		}
@@ -78,7 +79,7 @@ func TestDashboardTabsAndContext(t *testing.T) {
 		NamespacePath: "team/api", Available: true}}
 	local := domain.Row{Project: domain.Project{Key: domain.Key{Instance: "a", ProjectID: 2}, Path: "web",
 		NamespacePath: "team/web", Available: true},
-		Assignment: &domain.Assignment{Category: "work", RelativePath: "web"},
+		Assignment: &domain.Assignment{Workspace: "work", RelativePath: "web"},
 		Repo:       domain.Repository{Present: true, Git: domain.GitStatus{Branch: "main", Upstream: "origin/main"}}}
 	state := app.Snapshot{
 		Rows:      []domain.Row{remote, local},
@@ -158,7 +159,7 @@ func TestCommandGroupsAndQueueContext(t *testing.T) {
 func TestTabCompletesFilterAtCaret(t *testing.T) {
 	m := New(nil, app.Snapshot{
 		Instances:  []domain.InstanceState{{Name: "corp-one"}, {Name: "corp-two"}},
-		Categories: []string{`Backend "infra"`, "Backend Tools"},
+		Workspaces: []config.Workspace{{Name: `Backend "infra"`}, {Name: "Backend Tools"}},
 	}).(*model)
 	press := func(key tea.KeyType) { m.Update(tea.KeyMsg{Type: key}) }
 
@@ -173,10 +174,10 @@ func TestTabCompletesFilterAtCaret(t *testing.T) {
 		t.Fatalf("value completion: %q", m.input.Value())
 	}
 
-	m.prompt("filter", "café category:Back local:true")
-	m.input.SetCursor(len([]rune("café category:Back")))
+	m.prompt("filter", "café workspace:Back local:true")
+	m.input.SetCursor(len([]rune("café workspace:Back")))
 	press(tea.KeyTab)
-	if got := m.input.Value(); got != `café category:"Backend \"infra\"" local:true` {
+	if got := m.input.Value(); got != `café workspace:"Backend \"infra\"" local:true` {
 		t.Fatalf("completion replaced text after the caret: %q", got)
 	}
 	press(tea.KeyEnter)
@@ -194,12 +195,12 @@ func TestTabCompletesFilterAtCaret(t *testing.T) {
 		t.Fatal("completed command was not applied")
 	}
 
-	m.prompt("command", "category Back")
+	m.prompt("command", "workspace Back")
 	press(tea.KeyDown)
 	press(tea.KeyTab)
 	press(tea.KeyEnter)
-	if m.category != "Backend Tools" {
-		t.Fatalf("category completion: %q", m.category)
+	if m.space != "Backend Tools" {
+		t.Fatalf("space completion: %q", m.space)
 	}
 }
 
@@ -210,7 +211,7 @@ func TestCatalogWidthAndLabeledDetails(t *testing.T) {
 	row := domain.Row{
 		Project: domain.Project{Key: domain.Key{Instance: "work", ProjectID: 1}, Path: project,
 			NamespacePath: "deeply/nested/namespace/with-a-long-name/acme/services/" + project, Available: true},
-		Assignment: &domain.Assignment{Category: "platform"},
+		Assignment: &domain.Assignment{Workspace: "platform"},
 		LocalPath:  path,
 		Repo:       domain.Repository{Present: true, Git: domain.GitStatus{Upstream: "origin/main"}},
 	}
@@ -227,7 +228,7 @@ func TestCatalogWidthAndLabeledDetails(t *testing.T) {
 		!strings.Contains(lines[g.catalogHeight], "Project") {
 		t.Fatalf("expected a full-width catalog above both detail panels: %q, %q", lines[0], lines[g.catalogHeight])
 	}
-	for _, label := range []string{"Workspace root:", root, "Project: deeply/nested/", project, "Category: platform", "State: Synced", "Local path:"} {
+	for _, label := range []string{"Workspace root:", root, "Project: deeply/nested/", project, "Workspace: platform", "State: Synced", "Local path:"} {
 		if !strings.Contains(strings.Join(lines, "\n"), label) {
 			t.Errorf("missing sidebar label or value %q", label)
 		}
@@ -236,7 +237,7 @@ func TestCatalogWidthAndLabeledDetails(t *testing.T) {
 	base := projectColumnWidths(cols, 90)
 	wide := projectColumnWidths(cols, 130)
 	if wide[0]-base[0] != 40 || !slices.Equal(base[1:], wide[1:]) {
-		t.Errorf("project width should take the extra space: %v vs %v", base, wide)
+		t.Errorf("project width should take the extra workspace: %v vs %v", base, wide)
 	}
 	if got := compactProjectPath(row.NamespacePath, 32); !strings.HasSuffix(got, "/"+project) {
 		t.Errorf("clipped project path lost the repository name: %q", got)
@@ -253,7 +254,7 @@ func TestProjectColumnsKeepStatusFlagsAndAlignment(t *testing.T) {
 		return domain.Row{
 			Project: domain.Project{Key: domain.Key{Instance: instance, ProjectID: id}, Path: name,
 				NamespacePath: "team/services/" + name, Available: true, Archived: true},
-			Assignment: &domain.Assignment{Category: "platform"},
+			Assignment: &domain.Assignment{Workspace: "platform"},
 		}
 	}
 	m := New(nil, app.Snapshot{Rows: []domain.Row{makeRow(1, "api", "first"), makeRow(2, "選択", "second")}}).(*model)
@@ -357,12 +358,64 @@ func TestVisibilityFiltersCatalogAndKeepsHiddenProjectsReversible(t *testing.T) 
 	}
 }
 
+func TestOnlyVisibleCopiesNeedPathLabels(t *testing.T) {
+	remote := domain.Key{Instance: "lab", ProjectID: 10}
+	copyRow := func(id int64, path string) domain.Row {
+		return domain.Row{
+			Project:   domain.Project{Key: domain.Key{Instance: "local", ProjectID: id}, NamespacePath: "team/api", Path: "api"},
+			RemoteKey: remote, Multiple: true,
+			Assignment: &domain.Assignment{Workspace: "dev", RelativePath: path},
+			Repo:       domain.Repository{Present: true},
+		}
+	}
+	a, b := copyRow(-1, "api"), copyRow(-2, "tools/api")
+	for _, tree := range []bool{false, true} {
+		m := New(nil, app.Snapshot{Rows: []domain.Row{a, b}, RowsVersion: 1}).(*model)
+		m.settings.ui.DefaultTree = tree
+		m.setTree(tree)
+		check := func(count int) {
+			t.Helper()
+			seen := 0
+			for _, e := range m.entries {
+				if e.row == nil {
+					continue
+				}
+				seen++
+				want := "team/api"
+				if tree {
+					want = "api"
+				}
+				if count > 1 {
+					want += " · dev/" + e.row.Assignment.RelativePath
+				}
+				if e.cells[0] != want {
+					t.Fatalf("tree=%v: got %q, want %q", tree, e.cells[0], want)
+				}
+			}
+			if seen != count {
+				t.Fatalf("tree=%v: got %d projects, want %d", tree, seen, count)
+			}
+		}
+		check(2)
+		m.Update(visibilityMsg{state: workspace.Visibility{Revision: 1, HiddenProjects: map[domain.Key]bool{b.Key: true}}})
+		check(1)
+		if m.tabCounts["hidden"] != 1 || m.tabCounts["local"] != 1 {
+			t.Fatal(m.tabCounts)
+		}
+		m.command("hidden")
+		check(1)
+		m.Update(visibilityMsg{state: workspace.Visibility{Revision: 2}})
+		m.command("projects")
+		check(2)
+	}
+}
+
 func TestSpaceTogglesFilteredProjectsInCollapsedGroups(t *testing.T) {
-	makeRow := func(instance string, id int64, remote, category, path string) domain.Row {
+	makeRow := func(instance string, id int64, remote, space, path string) domain.Row {
 		return domain.Row{
 			Project: domain.Project{Key: domain.Key{Instance: instance, ProjectID: id}, NamespacePath: remote,
 				Available: true, Topics: []string{"selectable"}},
-			Assignment: &domain.Assignment{Category: category, RelativePath: path},
+			Assignment: &domain.Assignment{Workspace: space, RelativePath: path},
 		}
 	}
 	root := makeRow("a", 1, "team/api", "ops", "services/api")
@@ -423,7 +476,7 @@ func TestPromptsUseSeparateFrameAndKeepInputVisible(t *testing.T) {
 	m := New(nil, app.Snapshot{}).(*model)
 	for _, tc := range []struct{ mode, title, prefix string }{
 		{"command", "Command", ": "}, {"filter", "Filter", "/ "},
-		{"new-category", "New category", "> "}, {"rename-category", "Rename category", "> "},
+		{"new-space", "New workspace", "> "}, {"edit-workspace", "Edit workspace", "> "},
 	} {
 		m.Update(tea.WindowSizeMsg{Width: 90, Height: 26})
 		m.prompt(tc.mode, strings.Repeat("x", 130)+"-end")

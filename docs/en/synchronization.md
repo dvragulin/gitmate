@@ -2,22 +2,29 @@
 
 [GitMate](../../README.md) · **English** · [Русский](../ru/synchronization.md)
 
-During startup, `Checking` indicates that a path is awaiting verification. GitMate retains the last known checkout state until the scan completes. `Missing` appears only after verification. **[2]** shows `Stale` at the source level. Use `/status:stale` to filter projects. **[4]** shows active Discovery and Fetch jobs under **Active** and **Recent**.
+To find a repository added on disk, open `:workspaces`, highlight its workspace and press `s`. To refresh projects on GitLab or GitHub, press `r` in **[1]**. To update the remote-tracking branches of selected checkouts, press `F`. Follow operations in **[4] Progress**.
 
 ## Background task schedule
 
 | Task | Default schedule | What changes |
 | --- | --- | --- |
 | Discovery | 15 minutes after each source’s last successful refresh | Refreshes the server catalog from the GitLab and GitHub APIs |
-| Local scan | At startup | Checks assigned paths and identifies local copies |
+| Local scan | At startup | Checks paths already assigned to projects |
+| Workspace scan | At startup, when adding a workspace or changing its root, and when enabling `ui.autoScan` | Finds new checkouts under configured roots |
 | Status | Every 30 seconds | Checks the current branch, working tree and distance from the known upstream |
 | Fetch | Due repositories at startup, then hourly per repository | Updates remote-tracking refs from `origin` |
 
 GitMate saves the last successful Discovery time for each source, including manual refreshes. With `sync.discovery.on_startup: false`, overdue sources refresh immediately in the background. Other sources wait out the remaining interval. A new source waits one full interval. After an API failure, GitMate waits one interval before retrying. Set `on_startup: true` to refresh all sources on each launch, or `enabled: false` for manual refreshes only.
 
+Automatic Fetch runs for managed checkouts linked to configured sources with a supported `origin`. Repositories marked **Local only** or **Unlinked** are skipped. Hiding a project changes its visibility and leaves the schedule in place.
+
 When a source reports **connection error**, GitMate pauses scheduled and manual Fetch, including the Fetch step of Sync. Other sources continue normally. Press `r` in the catalog to retry Discovery for all sources. After a successful refresh, due repositories resume on their existing schedule.
 
-**[2] Status** displays discovery progress for each source. The startup scan counts **assigned paths checked / total assigned paths**. These include hidden projects and paths that may no longer exist. **Local** counts visible, verified checkouts. The two totals can differ.
+## Reading the counters
+
+**[2] Status** shows Discovery progress by source. At startup, **Local scan** counts assigned paths checked against the number known at launch, including hidden projects and paths that may no longer exist. **Local** counts visible, verified checkouts. New checkouts found by a workspace scan can increase **Local** without changing the startup total.
+
+A path marked `Checking` is awaiting verification. GitMate retains the last known state during this check. `Missing` indicates that a managed checkout was absent when checked. `Offline` indicates that the workspace root is unavailable. See [Troubleshooting](troubleshooting.md).
 
 Press `r` in **[1]** to run discovery now. A failed request leaves the previous catalog available. `Stale` means the source data is old or the latest refresh failed. `Unavailable` means a project was absent from a successful refresh. Verify access to the project on the server.
 

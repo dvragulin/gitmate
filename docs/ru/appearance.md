@@ -37,19 +37,19 @@ ui:
 
 В `:columns` пробел переключает видимость колонки, `J` и `K` меняют порядок. Сохраните изменения через `Ctrl+S`. Дополнительные файлы ниже располагаются рядом с `config.yaml`. Каждый блок нужно поместить в отдельный файл.
 
-**`views.yaml`** задаёт колонки для вкладки проектов. `INSTANCE` соответствует источнику, `STATUS` — состоянию.
+**`views.yaml`** задаёт колонки для вкладки проектов. `INSTANCE` соответствует источнику, `STATUS` — состоянию. Если настроена одна рабочая область, GitMate автоматически скрывает колонку `WORKSPACE`.
 
 ```yaml
 views:
   projects:
-    columns: [PROJECT, BRANCH, GIT, INSTANCE, CATEGORY, STATUS]
+    columns: [PROJECT, BRANCH, GIT, INSTANCE, WORKSPACE, STATUS]
 ```
 
-**`aliases.yaml`** позволяет открыть рабочую папку командой `:work`.
+**`aliases.yaml`** позволяет командой `:work` открыть назначенные пути в рабочей области `work`.
 
 ```yaml
 aliases:
-  work: workspace
+  work: workspace work
 ```
 
 **`hotkeys.yaml`** назначает открытие очереди на `Shift+1` (`!` в американской раскладке).

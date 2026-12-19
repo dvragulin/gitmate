@@ -143,6 +143,7 @@ func (m *model) menuItems() []string {
 		item("Highlight tree path", toggle(ui.HighlightTreePath)),
 		item("Scrollbar", toggle(ui.ShowScrollbar)),
 		item("Folder sizes", toggle(ui.GroupDiskUsage)),
+		item("Auto scan workspaces", toggle(ui.AutoScan)),
 	}
 	for _, option := range m.colorOptions() {
 		label, value := option.label, *option.slot
@@ -154,7 +155,7 @@ func (m *model) menuItems() []string {
 	return rows
 }
 
-const firstColorField = 17
+const firstColorField = 18
 
 type colorOption struct {
 	label  string
@@ -214,7 +215,7 @@ var settingPages = []struct {
 	title  string
 	fields []int
 }{
-	{"General", []int{9, 5, 6, 7, 8, 16, 12}},
+	{"General", []int{9, 5, 6, 7, 8, 16, 17, 12}},
 	{"Appearance", []int{0, 1, 2, 3, 4, 15, 14}},
 	{"Tools", []int{10, 11}},
 	{"Git", []int{13}},
@@ -239,6 +240,7 @@ var fieldHelp = []string{
 	"Highlight the path from the root to the current row, one level per row.",
 	"Show the scroll position on panel borders.",
 	"Calculate disk usage when a folder is in focus.",
+	"Find local repositories inside configured workspaces on startup.",
 }
 
 func (m model) settingsRows() ([]string, int, string) {
@@ -463,6 +465,7 @@ func (m *model) menuKey(key string) tea.Cmd {
 		if key == "r" {
 			defaults := config.Defaults().UI
 			ui.HighlightTreePath = defaults.HighlightTreePath
+			ui.AutoScan = defaults.AutoScan
 			ui.ShowScrollbar, ui.GroupDiskUsage = defaults.ShowScrollbar, defaults.GroupDiskUsage
 			ui.Theme = defaults.Theme
 			ui.Language = defaults.Language
@@ -501,6 +504,8 @@ func (m *model) menuKey(key string) tea.Cmd {
 				ui.HighlightTreePath = !ui.HighlightTreePath
 			case 15:
 				ui.ShowScrollbar = !ui.ShowScrollbar
+			case 17:
+				ui.AutoScan = !ui.AutoScan
 			case 16:
 				ui.GroupDiskUsage = !ui.GroupDiskUsage
 			case 13:

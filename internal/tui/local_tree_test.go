@@ -12,12 +12,12 @@ import (
 func TestLocalTreeFollowsAssignmentAndProjectsKeepsNamespace(t *testing.T) {
 	key := domain.Key{Instance: "lab", ProjectID: 1}
 	const root = "/workspace/GIT"
-	snapshot := func(category, prefix, rel string) app.Snapshot {
+	snapshot := func(space, prefix, rel string) app.Snapshot {
 		return app.Snapshot{Rows: []domain.Row{
 			{
 				Project:    domain.Project{Key: key, NamespacePath: "org/platform/team/api", Path: "api", Available: true},
-				Assignment: &domain.Assignment{Key: key, Category: category, NamespaceRoot: prefix, RelativePath: rel},
-				LocalPath:  root + "/" + category + "/" + rel,
+				Assignment: &domain.Assignment{Key: key, Workspace: space, NamespaceRoot: prefix, RelativePath: rel},
+				LocalPath:  root + "/" + space + "/" + rel,
 				Repo:       domain.Repository{Key: key, Present: true},
 			},
 			{Project: domain.Project{Key: domain.Key{Instance: "lab", ProjectID: 2}, NamespacePath: "org/remote", Path: "remote", Available: true}},

@@ -1,36 +1,63 @@
-# Workspace and repository management
+# Workspaces and local checkouts
 
 [GitMate](../../README.md) · **English** · [Русский](../ru/workspace.md)
 
-## Catalog views
+## Choose a workspace
 
-| View | What it shows |
+A workspace is a named directory containing repositories. Use [one root](../../examples/config.yaml) for a directory such as `~/GIT`, or list [several roots](../../examples/workspaces.yaml) such as `~/GIT/work` and `~/GIT/personal`. Use absolute paths or paths starting with `~/`. Each root must be distinct, with no symlinks or overlap. If you list the two subdirectories, leave their parent out of `workspaces`.
+
+Open `:workspaces` and use the following keys.
+
+| Key | Action |
 | --- | --- |
-| `:projects` | Source name and namespace from GitLab or GitHub |
-| `:workspace` | Categories and assigned paths, even before a clone exists |
-| `:local` | Verified checkouts under the name of the workspace root, for example `GIT` |
+| `Enter` | Show paths assigned to this workspace |
+| `n` | Add a workspace by entering its name and directory |
+| `D` | Set the default (★) for projects without a destination |
+| `s` | Scan for new checkouts and check existing paths in this workspace |
+| `e` | Edit the name or root directory |
+| `d` | Detach the workspace after confirmation. At least one workspace must remain |
 
-GitMate checks assigned paths. It does not recursively import every Git repository on disk. A category is a physical directory under `workspace.root`. The source name identifies a server in the catalog and is not automatically added to the checkout path.
+Changing the root detaches the old paths. Both changing the root and detaching a workspace leave files in place. To move files, select checkouts in the catalog and press `m`.
 
-## Local path prefixes
+## Find existing repositories
 
-The following example uses `~/GIT` as the workspace root and `work` as the category.
+GitMate scans configured roots on startup and when you add a workspace or change its path. A common parent shown in the tree is only a display label. Scanning starts **below each root** and stops at the first `.git` entry. It skips symlinks, GitMate staging directories and linked worktrees with a `.git` file.
+
+To scan on demand, switch off **Settings → General → Auto scan workspaces** or set `ui.autoScan: false`. GitMate still checks known paths. Press `s` in `:workspaces` to find new checkouts. Press `r` in **[1]** to refresh the server catalog.
+
+| Command | What it shows |
+| --- | --- |
+| `:projects` | Server groups and projects, plus local repositories without a matching server project |
+| `:local` | Verified checkouts in their actual directory structure |
+| `:workspace work` | Paths assigned to `work`, including destinations awaiting a clone |
+| `:hidden` | Manually hidden projects and their matching checkouts |
+
+## Multiple checkouts of one project
+
+GitMate matches a checkout’s `origin` to a unique SSH or HTTP(S) URL in the catalog. The folder name can differ from the server path. A checkout without `origin` appears as **Local only**. If the URL has no unique match, the checkout appears as **Unlinked**.
+
+For example, the same project can have two checkouts in `work`. In the **Projects** tree, both appear under the same server group.
 
 ```text
-Projects          gitlab/acme/platform/services/billing
-Full              ~/GIT/work/acme/platform/services/billing
-− acme            ~/GIT/work/platform/services/billing
-− acme/platform   ~/GIT/work/services/billing
+deploy · work/deploy
+deploy · work/cicd/deploy
 ```
 
-1. Select the repository with `Space` and press `m`. Choose `work` and press `Enter`.
-2. Select **Full repository path** or a group under **Remove path prefix**. Removing `acme/platform` keeps `services/billing`.
-3. Switch to **Preview** with `]`. Compare the current and proposed paths. Use `[` to change the prefix.
-4. Confirm the plan. A local checkout moves on disk. An uncloned project gets a destination for its next clone. The server namespace stays the same.
+Each row has its own branch, state and selection. Apply `/path:/cicd/deploy` to see only the second copy. When a single copy is visible, the tree and list omit the extra path. Panel **[3] Project** still shows the local path.
 
-For several repositories, the prefix choices come from their common path. Inspect every destination. Two different servers can have a project with the same path. Resolve collisions by choosing another category or keeping more of the prefix. GitMate checks existing folders against the expected origin.
+## Moving checkouts
 
-Use `:categories` to create a category (`n`), rename it (`R`), or remove an empty one (`d`). Review moves before renaming a category that contains checkouts.
+Select checkouts with `Space` and press `m`. Choose the destination workspace and press `Enter`. For a project named `team/cicd/deploy` currently at `~/GIT/work/deploy`, the following choices give different destinations in `personal`.
+
+| Path choice | Destination |
+| --- | --- |
+| Keep relative path | `~/GIT/personal/deploy` |
+| Full repository path | `~/GIT/personal/team/cicd/deploy` |
+| Remove path prefix → `team` | `~/GIT/personal/cicd/deploy` |
+
+**Keep relative path** is the default when all selected checkouts already have paths. For multiple projects, only shared prefixes can be removed. Press `]` to preview the paths and `[` to return. Resolve occupied or overlapping destinations before confirming. Moves must stay on the same filesystem.
+
+Use `c` to clone. GitMate asks for a destination only for projects without an assigned path. Existing assignments are kept.
 
 ## Group operations
 
@@ -39,6 +66,7 @@ Filter first, then press `Space` on a folder. Matching descendants are selected 
 ## Hiding, restoring and deleting repositories
 
 - `h` hides selected projects. Open `:hidden`, select them and press `h` again to restore them. `u` undoes the last hide.
+- If you hide a server project before scanning, its matching checkouts appear in `:hidden` without an extra server row. Restoring one checkout leaves the others hidden.
 - `H` changes the archived-project filter independently. Both visibility controls leave files on disk.
 - **`d` in the catalog permanently removes the selected checkout folders.** Review every path. This includes `.git`, ignored and untracked files, local branches and stashes. Back up anything you need first. The dialog initially selects Cancel.
 - If a managed checkout is already missing, the dialog can forget its local record. A successful deletion clears the assignment and cached local state. The repository on the server is untouched.

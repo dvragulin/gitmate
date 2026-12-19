@@ -54,7 +54,7 @@ func (m *model) scheduleGroup() tea.Cmd {
 	e := m.current()
 	u := &m.usage
 	visible := m.focus == 3 || (!m.zoom && m.geometry().dashboardHeight > 0 && slices.Contains(m.bottomPanels(), 3))
-	if !m.settings.ui.GroupDiskUsage || m.core == nil || !visible || !e.tree || len(m.selected) > 1 || e.localCount == 0 {
+	if !m.settings.ui.GroupDiskUsage || m.core == nil || !visible || (!e.tree && e.space == "") || len(m.selected) > 1 || e.localCount == 0 {
 		if u.cancel != nil {
 			u.cancel()
 			*u = groupUsage{version: u.version + 1}
@@ -66,9 +66,17 @@ func (m *model) scheduleGroup() tea.Cmd {
 		return nil
 	}
 	keys := make([]domain.Key, 0, e.localCount)
-	for _, r := range m.treeProjects[e.groupStart:e.groupEnd] {
-		if r.Repo.Present {
-			keys = append(keys, r.Key)
+	if e.space != "" {
+		for _, r := range m.snapshot.Rows {
+			if r.Repo.Present && r.Workspace() == e.space {
+				keys = append(keys, r.Key)
+			}
+		}
+	} else {
+		for _, r := range m.treeProjects[e.groupStart:e.groupEnd] {
+			if r.Repo.Present {
+				keys = append(keys, r.Key)
+			}
 		}
 	}
 	slices.SortFunc(keys, func(a, b domain.Key) int {
@@ -121,8 +129,7 @@ func diskSize(bytes int64) string {
 	return ""
 }
 
-func (m model) groupLines(e entry) []string {
-	total := e.groupEnd - e.groupStart
+func (m model) diskUsage(e entry) string {
 	size := "0 B"
 	if e.localCount > 0 {
 		size = m.tr("Calculating…")
@@ -137,6 +144,11 @@ func (m model) groupLines(e entry) []string {
 	if m.settings.ui.GroupDiskUsage && !m.demo {
 		disk = "   " + m.tr("Disk") + ": " + size
 	}
+	return disk
+}
+func (m model) groupLines(e entry) []string {
+	total := e.groupEnd - e.groupStart
+	disk := m.diskUsage(e)
 	g := e.group
 	return []string{
 		strings.TrimPrefix(e.id, m.view+"/"),

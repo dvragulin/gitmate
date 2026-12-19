@@ -13,19 +13,29 @@ Prefix a term with `~` to match paths with the built-in [fzf](https://github.com
 | `/billing api` | Both words in names, paths, descriptions or topics |
 | `/"payment gateway"` | Exact phrase |
 | `/~pltfm` | Fuzzy match in the server path |
-| `/instance:gitlab category:work` | Exact source and category names |
+| `/instance:gitlab workspace:work` | Exact source and workspace names |
 | `/provider:github local:false` | GitHub repositories without a verified local copy |
 | `/branch:release !status:dirty` | Branch contains release and worktree has no changes |
 | `/path:/work/ archived:false` | Assigned path contains /work/ and project is not archived |
+| `:hidden path:/cicd/deploy` | Hidden checkouts whose local path contains `/cicd/deploy` |
+| `:local status:local_only` | Local repositories with no `origin` |
+| `:local status:unlinked` | Checkouts whose `origin` has no unique catalog match |
+| `:projects status:offline` | Projects whose workspace root is unavailable |
 | `:local status:no_upstream` | Open Local with a status filter |
 
 Terms are case-insensitive and must all match. Double quotes keep spaces together. Prefix a term with `!` to exclude it. `local:` and `archived:` accept `true` or `false`. To find archived projects, first make them visible with `H` if necessary.
 
-Supported `status:` values are `remote`, `checking`, `missing`, `queued`, `deleting`, `cloning`, `synced`, `fetching`, `pulling`, `error`, `stale`, `unavailable`, `archived`, `no_upstream`, `detached`, `dirty`, `outdated`, `ahead`.
+Supported `status:` values are `remote`, `checking`, `missing`, `queued`, `deleting`, `cloning`, `synced`, `fetching`, `pulling`, `error`, `stale`, `offline`, `local_only`, `unlinked`, `unavailable`, `archived`, `no_upstream`, `detached`, `dirty`, `outdated`, `ahead`.
+
+## Find a specific checkout
+
+Use `workspace:work` to match a workspace name or `path:` to match part of a local path. For example, `:projects workspace:work path:/cicd/deploy` still finds the copy when its path is omitted from the row. Check **[3] Project** for the full path.
+
+To restore that copy, open `:hidden path:/cicd/deploy`, select it with `Space` and press `h`. Other hidden copies stay hidden. See [Workspaces](workspace.md).
 
 ## Filtering repositories before a pull
 
-Open `:outdated` to list local branches that are behind their upstream. Apply `/category:work !status:dirty` to restrict the list to repositories in the `work` category with no local changes. Select repositories with `Space` and press `p` to review the fast-forward pull. Results appear in **[4] Progress**.
+Open `:outdated` to list local branches that are behind their upstream. Apply `/workspace:work !status:dirty` to restrict the list to repositories in the `work` workspace with no local changes. Select repositories with `Space` and press `p` to review the fast-forward pull. Results appear in **[4] Progress**.
 
 ## Command reference
 
@@ -33,9 +43,9 @@ Open `:outdated` to list local branches that are behind their upstream. Apply `/
 | --- | --- |
 | `:projects` `:local` `:remote` | All visible projects, checkouts, or projects without a verified checkout |
 | `:dirty` `:outdated` `:issues` | Changes, branches behind upstream, or problems such as failures, missing copies and diverged branches |
-| `:uncategorized` `:hidden` `:selected` | Unassigned, manually hidden, or selected projects |
+| `:unassigned` `:hidden` `:selected` | Unassigned, manually hidden, or selected projects |
 | `:gitlab` `:github` `:workspace` | Provider trees and assigned local paths |
-| `:categories` | Manage categories. Use `:category work` to open one |
+| `:workspaces` | Manage workspaces. Use `:workspace work` to open one |
 | `:instances` `:queue` `:notifications` `:logs` | Source status, job queue, notifications and logs |
 | `:settings` `:columns` `:help` | Interface preferences, column order and searchable shortcuts |
 | `:q` `:quit` | Exit GitMate |

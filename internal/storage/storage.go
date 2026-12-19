@@ -421,7 +421,7 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 		c.Jobs = jobs
 		c.ProjectOps, err = collect(ctx, tx, "SELECT "+fields+` FROM operations WHERE id IN (
 		SELECT coalesce(max(CASE WHEN status IN ('RUNNING','PENDING') THEN id END),max(id))
-		FROM operations WHERE project_id>0 GROUP BY instance,project_id)`, scanOp)
+		FROM operations WHERE project_id<>0 GROUP BY instance,project_id)`, scanOp)
 		if err != nil {
 			return Catalog{}, err
 		}

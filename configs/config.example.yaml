@@ -1,10 +1,11 @@
 version: 1
 
-workspace:
-  root: ~/GIT
-  categories:
-    - work
-    - personal
+workspaces:
+  - name: work
+    path: ~/GIT/work
+    default: true
+  - name: personal
+    path: ~/GIT/personal
 
 gitlab:
   instances:
@@ -68,6 +69,7 @@ logging:
   max_backups: 3
 
 ui:
+  autoScan: true
   language: en  # en or ru
   skin: auto  # auto, default, catppuccin-mocha, dracula, gruvbox-dark, nord, tokyo-night or a local theme
   tabs: [projects, local, remote, hidden, outdated, issues]

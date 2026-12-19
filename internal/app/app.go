@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitmate/internal/config"
@@ -43,6 +44,8 @@ type App struct {
 	assignmentChanges chan struct{}
 	snapshotMu        sync.Mutex
 	cachedRows        rowCache
+	offlineRoots      map[string]bool
+	autoScan          atomic.Bool
 	scanMu            sync.Mutex
 	unchecked         map[domain.Key]bool
 	started           time.Time
@@ -67,6 +70,7 @@ func Open(ctx context.Context, paths config.Paths) (*App, error) {
 		return nil, err
 	}
 	a.cfg = cfg
+	a.autoScan.Store(cfg.UI.AutoScan)
 	sources := cfg.Sources()
 	a.redact = logging.Redactor(sources)
 	a.log, a.logClose, err = logging.Open(paths.Log, cfg.Logging)
@@ -146,7 +150,11 @@ func (a *App) Start() {
 	a.scanMu.Lock()
 	a.started = time.Now()
 	a.scanMu.Unlock()
+	a.checkRoots()
 	a.startLocalScan(true)
+	if a.autoScan.Load() {
+		_ = a.ScanWorkspace("")
+	}
 	if a.cfg.Sync.Discovery.Enabled {
 		for _, source := range a.cfg.Sources() {
 			a.background.Add(1)
@@ -154,9 +162,9 @@ func (a *App) Start() {
 		}
 	}
 	if c := a.cfg.Sync.Status; c.Enabled {
-		a.repeat(c.Interval, a.refreshAll)
+		a.repeat(c.Interval, func() { a.checkRoots(); a.refreshAll() })
 	} else if c := a.cfg.Sync.Fetch; c.Enabled {
-		a.repeat(c.Interval, a.refreshAll)
+		a.repeat(c.Interval, func() { a.checkRoots(); a.refreshAll() })
 	}
 	if c := a.cfg.Sync.Fetch; c.Enabled {
 		start := time.Now()
@@ -286,6 +294,9 @@ func (a *App) discover(sources []config.Source, manual bool) error {
 func (a *App) Cancel(id int64) error { return a.scheduler.CancelID(id) }
 
 func (a *App) expected(ctx context.Context, assignment domain.Assignment) ([]string, error) {
+	if assignment.LocalOnly && assignment.ProjectID < 0 {
+		return nil, nil
+	}
 	if assignment.Origin != "" {
 		return []string{assignment.Origin}, nil
 	}
@@ -302,7 +313,7 @@ func (a *App) expected(ctx context.Context, assignment domain.Assignment) ([]str
 func (a *App) local(ctx context.Context, key domain.Key) (string, domain.Assignment, error) {
 	assignment, ok := a.workspace.Get(key)
 	if !ok {
-		return "", assignment, errors.New("assign a category to this project")
+		return "", assignment, errors.New("assign a workspace to this project")
 	}
 	present, err := a.workspace.Present(assignment)
 	if err != nil {
@@ -436,8 +447,11 @@ func (a *App) submitKeys(keys []domain.Key, submit func(domain.Key) error) error
 
 func (a *App) Clone(keys []domain.Key) error {
 	return a.submitKeys(keys, func(key domain.Key) error {
+		if key.ProjectID < 0 {
+			return errors.New("use the server project to clone a new checkout")
+		}
 		if _, ok := a.workspace.Get(key); !ok {
-			return errors.New("assign a category to this project")
+			return errors.New("assign a workspace to this project")
 		}
 		return a.queueRepo(scheduler.Clone, "clone", key, true, true, func(ctx context.Context, id int64) (err error) {
 			p, err := a.store.Project(ctx, key)
@@ -477,6 +491,7 @@ func (a *App) Clone(keys []domain.Key) error {
 			if err := a.workspace.PublishClone(clone); err != nil {
 				return err
 			}
+			a.checkRoots()
 			save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
 			repo := domain.Repository{Key: key, Present: true, NextFetch: time.Now().Add(a.cfg.Sync.Fetch.Interval)}
@@ -512,14 +527,21 @@ func (a *App) Fetch(keys []domain.Key, manual bool) error {
 		assignment, ok := a.workspace.Get(key)
 		if !ok {
 			if manual {
-				return errors.New("assign a category to this project")
+				return errors.New("assign a workspace to this project")
 			}
 			return nil
 		}
-		if !manual && !assignment.Managed {
+		if assignment.LocalOnly || strings.HasPrefix(assignment.Origin, "digest/") {
+			if manual {
+				return errors.New("no supported Git origin")
+			}
 			return nil
 		}
-		if err := check(key.Instance); err != nil {
+		source := a.source(key)
+		if !manual && (!assignment.Managed || source == "") {
+			return nil
+		}
+		if err := check(source); err != nil {
 			if !manual && errors.Is(err, errFetchPaused) {
 				return nil
 			}
@@ -542,7 +564,7 @@ func (a *App) Fetch(keys []domain.Key, manual bool) error {
 
 func (a *App) fetchNow(ctx context.Context, key domain.Key, path string, id int64) error {
 	// Discovery may have failed while this job was waiting for a worker.
-	paused, err := a.store.FetchPaused(ctx, key.Instance)
+	paused, err := a.store.FetchPaused(ctx, a.source(key))
 	if err != nil {
 		return err
 	}
@@ -616,40 +638,90 @@ func (a *App) WorkspaceRoot() string { return a.workspace.Root() }
 
 func (a *App) UI() config.UI { return a.cfg.UI }
 
-func (a *App) Categories() []string { categories, _, _ := a.workspace.Snapshot(); return categories }
+func (a *App) checkoutLinks() workspace.Checkouts {
+	a.snapshotMu.Lock()
+	defer a.snapshotMu.Unlock()
+	return a.cachedRows.links
+}
 
 func (a *App) SetProjectsHidden(keys []domain.Key, hidden bool) (workspace.Visibility, error) {
-	return a.workspace.SetHidden(keys, hidden)
+	links := a.checkoutLinks()
+	state, err := a.workspace.SetHidden(keys, hidden, links)
+	return links.Resolve(state), err
 }
 
 func (a *App) SetHideArchived(hidden bool) (workspace.Visibility, error) {
-	return a.workspace.SetHideArchived(hidden)
+	state, err := a.workspace.SetHideArchived(hidden)
+	return a.checkoutLinks().Resolve(state), err
 }
 
-func (a *App) PlanAssign(keys []domain.Key, category, namespace string, keep bool) (workspace.Plan, error) {
-	var projects []domain.Project
-	for _, key := range uniqueKeys(keys) {
-		p, err := a.store.Project(a.ctx, key)
-		if err != nil {
-			return workspace.Plan{}, err
+func (a *App) PlanAssign(keys []domain.Key, space, namespace string, keep bool) (workspace.Plan, error) {
+	snapshot, err := a.Snapshot()
+	if err != nil {
+		return workspace.Plan{}, err
+	}
+	wanted := make(map[domain.Key]domain.Project, len(keys))
+	for _, key := range keys {
+		wanted[key] = domain.Project{Key: key}
+	}
+	for _, r := range snapshot.Rows {
+		if _, ok := wanted[r.Key]; ok {
+			wanted[r.Key] = r.Project
 		}
+	}
+	projects := make([]domain.Project, 0, len(wanted))
+	for _, key := range uniqueKeys(keys) {
+		p := wanted[key]
 		if p.NamespacePath == "" {
-			if assignment, ok := a.workspace.Get(key); ok {
-				p = assignedProject(assignment)
-			}
+			return workspace.Plan{}, fmt.Errorf("project %s is no longer available", key)
 		}
 		projects = append(projects, p)
 	}
-	return a.workspace.Assign(projects, category, namespace, keep)
+	return a.workspace.Assign(projects, space, namespace, keep)
 }
 
-func (a *App) PlanRename(old, newName string) (workspace.Plan, error) {
-	return a.workspace.RenameCategory(old, newName)
+func (a *App) EditWorkspace(name, next, path string) error {
+	expanded, err := config.ExpandRoot(path)
+	if err != nil {
+		return err
+	}
+	samePath := slices.ContainsFunc(a.workspace.Roots(), func(r config.Workspace) bool { return r.Name == name && r.Path == expanded })
+	if err := a.workspace.EditWorkspace(name, next, path); err != nil {
+		return err
+	}
+	if samePath {
+		return nil
+	}
+	return a.rootsChanged(next)
 }
 
-func (a *App) CreateCategory(name string) error { return a.workspace.CreateCategory(name) }
+func (a *App) DefaultWorkspace(name string) error { return a.workspace.DefaultWorkspace(name) }
 
-func (a *App) DeleteCategory(name string) error { return a.workspace.DeleteCategory(name) }
+func (a *App) CreateWorkspace(name, path string) error {
+	if err := a.workspace.CreateWorkspace(name, path); err != nil {
+		return err
+	}
+	return a.rootsChanged(name)
+}
+
+func (a *App) DeleteWorkspace(name string) error {
+	if err := a.workspace.DeleteWorkspace(name); err != nil {
+		return err
+	}
+	return a.rootsChanged("")
+}
+
+func (a *App) rootsChanged(name string) error {
+	a.checkRoots()
+	_, items, _ := a.workspace.Snapshot()
+	if err := a.store.ReconcileRepos(a.ctx, items); err != nil {
+		return err
+	}
+	if name != "" && a.autoScan.Load() {
+		return a.ScanWorkspace(name)
+	}
+	return nil
+}
 
 // WaitForAssignment wakes the catalog after the workspace writer has
 // reconciled the actual paths, including partially completed moves.
@@ -675,7 +747,7 @@ func (a *App) Commit(plan workspace.Plan, cloneAfter []domain.Key) error {
 	}
 	slices.Sort(names)
 	return a.scheduler.Submit(scheduler.Task{Pool: scheduler.Workspace, Name: plan.Kind,
-		Dedup:   plan.Kind + ":" + plan.Category + "→" + plan.NewCategory + ":" + strings.Join(names, ","),
+		Dedup:   plan.Kind + ":" + plan.Workspace + ":" + strings.Join(names, ","),
 		Project: project, Resources: keys, Manual: true, Record: true, Progress: "Checking and saving paths",
 		Run: func(ctx context.Context, id int64) error {
 			plan.OperationID = id
@@ -689,6 +761,7 @@ func (a *App) Commit(plan workspace.Plan, cloneAfter []domain.Key) error {
 				}
 				return a.git.Verify(ctx, path, expected)
 			})
+			a.checkRoots()
 			// A single pending notification covers any number of changes.
 			select {
 			case a.assignmentChanges <- struct{}{}:
@@ -744,5 +817,8 @@ func (a *App) SaveUI(expected, next config.UI, before, after config.Launchers) e
 	a.toolsMu.Lock()
 	defer a.toolsMu.Unlock()
 	a.tools.Config.Terminal, a.tools.Config.Editor = after.Terminal, after.Editor
+	if !a.autoScan.Swap(next.AutoScan) && next.AutoScan {
+		_ = a.ScanWorkspace("")
+	}
 	return nil
 }

@@ -14,7 +14,7 @@ import (
 )
 
 func projectView(view string) bool {
-	return slices.Contains([]string{"projects", "local", "remote", "dirty", "outdated", "issues", "uncategorized", "category", "hidden", "selected"}, view)
+	return slices.Contains([]string{"projects", "local", "remote", "dirty", "outdated", "issues", "unassigned", "hidden", "selected"}, view)
 }
 
 func hasProjects(view string) bool {
@@ -34,8 +34,8 @@ func (m *model) rebuild() {
 		}
 	}
 	switch m.view {
-	case "categories":
-		m.entries = m.categoryEntries()
+	case "workspaces":
+		m.entries = m.spaceEntries()
 	case "instances":
 		m.entries = m.instanceEntries()
 	case "queue":
@@ -123,7 +123,7 @@ func (m *model) scope(view string, row domain.Row) bool {
 	case "hidden":
 		return m.snapshot.Visibility.HiddenProjects[row.Key]
 	case "gitlab":
-		return row.Provider != config.GitHubProvider
+		return row.Provider != config.GitHubProvider && (row.ProjectID > 0 || row.RemoteKey.Instance != "")
 	case "github":
 		return row.Provider == config.GitHubProvider
 	case "local":
@@ -136,12 +136,10 @@ func (m *model) scope(view string, row domain.Row) bool {
 		return row.Status("dirty")
 	case "outdated":
 		return row.Status("outdated")
-	case "uncategorized":
+	case "unassigned":
 		return row.Assignment == nil
-	case "category":
-		return row.Category() == m.category
 	case "workspace":
-		return row.Assignment != nil
+		return row.Assignment != nil && (m.space == "" || row.Workspace() == m.space)
 	default:
 		return true
 	}
@@ -166,6 +164,9 @@ func (m *model) projectEntries() []entry {
 		}
 		result = append(result, item)
 	}
+	if m.view != "local" {
+		labelCheckouts(result)
+	}
 	slices.SortFunc(result, func(a, b entry) int {
 		if a.rank != b.rank {
 			return cmp.Compare(a.rank, b.rank)
@@ -173,6 +174,38 @@ func (m *model) projectEntries() []entry {
 		return m.compareRows(a.row, b.row)
 	})
 	return result
+}
+
+// Only disambiguate checkouts that occur together after filtering. In the
+// server tree all copies of the same project belong to the same folder.
+func labelCheckouts(items []entry) {
+	if len(items) < 2 {
+		return
+	}
+	first := make(map[domain.Key]*entry)
+	label := func(e *entry) {
+		e.cells[0] += " · " + e.row.Workspace() + "/" + e.row.Assignment.RelativePath
+	}
+	for i := range items {
+		r := items[i].row
+		if !r.Multiple || r.Assignment == nil {
+			continue
+		}
+		key := r.RemoteKey
+		if key.Instance == "" {
+			key = r.Key
+		}
+		previous, found := first[key]
+		if !found {
+			first[key] = &items[i]
+			continue
+		}
+		if previous != nil {
+			label(previous)
+			first[key] = nil
+		}
+		label(&items[i])
+	}
 }
 
 func (m *model) compareRows(a, b *domain.Row) int {
@@ -188,9 +221,9 @@ func (m *model) compareRows(a, b *domain.Row) int {
 		field := func(r *domain.Row) string {
 			switch m.sortBy {
 			case 1:
-				return r.Instance
+				return r.SourceName()
 			case 2:
-				return r.Category()
+				return r.Workspace()
 			case 3:
 				return projectState(*r)
 			case 4:
@@ -223,9 +256,9 @@ func projectEntry(row *domain.Row, name string) entry {
 	if name == "" {
 		name = row.Project.Key.String()
 	}
-	category := row.Category()
-	if category == "" {
-		category = "—"
+	space := row.Workspace()
+	if space == "" {
+		space = "—"
 	}
 	branch := row.Repo.Git.Branch
 	if !row.Repo.Present {
@@ -234,7 +267,7 @@ func projectEntry(row *domain.Row, name string) entry {
 	if branch == "" {
 		branch = "—"
 	}
-	return entry{id: "project:" + row.Project.Key.String(), row: row, cells: []string{name, row.Instance, category, projectState(*row), branch, gitIndicators(*row), stamp(row.Repo.LastFetch), activityStamp(row.LastActivity), row.Visibility, row.LocalPath}}
+	return entry{id: "project:" + row.Project.Key.String(), row: row, cells: []string{name, row.SourceName(), space, projectState(*row), branch, gitIndicators(*row), stamp(row.Repo.LastFetch), activityStamp(row.LastActivity), row.Visibility, row.LocalPath}}
 }
 
 func projectStatus(row domain.Row) string {
@@ -247,17 +280,33 @@ func projectStatus(row domain.Row) string {
 	return "Local"
 }
 
-func (m *model) categoryEntries() []entry {
+func (m model) workspaceNames() []string {
+	names := make([]string, len(m.snapshot.Workspaces))
+	for i, r := range m.snapshot.Workspaces {
+		names[i] = r.Name
+	}
+	return names
+}
+
+func (m *model) spaceEntries() []entry {
 	total, local := map[string]int{}, map[string]int{}
 	for _, r := range m.snapshot.Rows {
-		total[r.Category()]++
+		total[r.Workspace()]++
 		if r.Repo.Present {
-			local[r.Category()]++
+			local[r.Workspace()]++
 		}
 	}
 	var entries []entry
-	for _, category := range m.snapshot.Categories {
-		entries = append(entries, entry{id: "category:" + category, category: category, cells: []string{category, strconv.Itoa(total[category]), strconv.Itoa(local[category])}})
+	for _, r := range m.snapshot.Workspaces {
+		label := r.Name
+		if r.Default {
+			label = "★ " + label
+		}
+		state := m.tr("Online")
+		if m.snapshot.OfflineRoots[r.Path] {
+			state = m.tr("Offline")
+		}
+		entries = append(entries, entry{id: "workspace:" + r.Name, space: r.Name, localCount: local[r.Name], cells: []string{label, strconv.Itoa(total[r.Name]), strconv.Itoa(local[r.Name]), shortHome(r.Path), state}})
 	}
 	return entries
 }
@@ -274,7 +323,7 @@ func (m *model) operationEntries() []entry {
 	var entries []entry
 	for _, op := range m.snapshot.Operations {
 		ref := op.Instance
-		if op.ProjectID > 0 {
+		if op.ProjectID != 0 {
 			ref = m.operationTarget(op)
 		}
 		if ref == "" {
@@ -301,20 +350,20 @@ func (m *model) operationEntries() []entry {
 }
 
 type folderCache struct {
-	root                  *folder
-	sortBy                int
-	reverse               bool
-	view, category, query string
-	visibility            uint64
+	root               *folder
+	sortBy             int
+	reverse            bool
+	view, space, query string
+	visibility         uint64
 }
 type folder struct {
-	stats                         groupStats
-	id, label, instance, category string
-	names                         []string
-	items                         []entry
-	children                      map[string]*folder
-	projects                      []*domain.Row
-	localCount                    int
+	stats                      groupStats
+	id, label, instance, space string
+	names                      []string
+	items                      []entry
+	children                   map[string]*folder
+	projects                   []*domain.Row
+	localCount                 int
 }
 
 func (f *folder) add(path []string, row *domain.Row) *folder {
@@ -323,15 +372,15 @@ func (f *folder) add(path []string, row *domain.Row) *folder {
 			f.children = make(map[string]*folder)
 		}
 		if f.children[name] == nil {
-			f.children[name] = &folder{id: f.id + "/" + name, label: name, instance: row.Instance, category: row.Category()}
+			f.children[name] = &folder{id: f.id + "/" + name, label: name, instance: row.SourceName(), space: row.Workspace()}
 		}
 		f = f.children[name]
 		f.stats.add(row)
-		if f.instance != row.Instance {
+		if f.instance != row.SourceName() {
 			f.instance = ""
 		}
-		if f.category != row.Category() {
-			f.category = ""
+		if f.space != row.Workspace() {
+			f.space = ""
 		}
 		if row.Repo.Present {
 			f.localCount++
@@ -340,7 +389,7 @@ func (f *folder) add(path []string, row *domain.Row) *folder {
 	return f
 }
 
-// Local shows the path under workspace.root. Projects and provider views
+// Local shows the path under its workspace. Projects and provider views
 // retain the server namespace even when the checkout has moved.
 func (m *model) catalogPath(row *domain.Row) string {
 	if m.view != "local" {
@@ -352,7 +401,7 @@ func (m *model) catalogPath(row *domain.Row) string {
 		}
 	}
 	if a := row.Assignment; a != nil && a.RelativePath != "" {
-		return filepath.ToSlash(filepath.Join(filepath.Base(m.workspace), a.Category, a.RelativePath))
+		return filepath.ToSlash(filepath.Join(a.Workspace, a.RelativePath))
 	}
 	return row.NamespacePath
 }
@@ -363,9 +412,9 @@ func (m *model) projectFolders(row *domain.Row) []string {
 		parts := strings.Split(m.catalogPath(row), "/")
 		return parts[:len(parts)-1]
 	}
-	owner, path := row.Instance, row.NamespacePath
+	owner, path := row.SourceName(), row.NamespacePath
 	if m.view == "workspace" && row.Assignment != nil {
-		owner, path = row.Category(), row.Assignment.RelativePath
+		owner, path = row.Workspace(), row.Assignment.RelativePath
 	}
 	parts := strings.Split(path, "/")
 	return append([]string{owner}, parts[:len(parts)-1]...)
@@ -380,7 +429,7 @@ func (m *model) reveal(row *domain.Row) {
 }
 
 func (m *model) treeEntries() []entry {
-	key := folderCache{sortBy: m.sortBy, reverse: m.reverse, view: m.view, category: m.category, query: m.query, visibility: m.snapshot.Visibility.Revision}
+	key := folderCache{sortBy: m.sortBy, reverse: m.reverse, view: m.view, space: m.space, query: m.query, visibility: m.snapshot.Visibility.Revision}
 	tree := m.treeCache.root
 	old := m.treeCache
 	old.root = nil
@@ -417,10 +466,10 @@ func (m *model) treeEntries() []entry {
 		names := f.names
 		for i, name := range names {
 			child := f.children[name]
-			// Keep the workspace root and category navigable even when
-			// the category contains only one chain of subfolders.
-			category := m.view == "local" && parentIndex >= 0 && results[parentIndex].parentIndex < 0
-			if m.settings.ui.CompactFolders && f != tree && !category {
+			// Keep the workspace root and space navigable even when
+			// the space contains only one chain of subfolders.
+			space := m.view == "local" && parentIndex >= 0 && results[parentIndex].parentIndex < 0
+			if m.settings.ui.CompactFolders && f != tree && !space {
 				for len(child.projects) == 0 && len(child.children) == 1 {
 					for _, next := range child.children {
 						name += "/" + next.label
@@ -434,7 +483,7 @@ func (m *model) treeEntries() []entry {
 				symbol = "▸ "
 			}
 			index, start := len(results), len(projects)
-			results = append(results, entry{group: child.stats, parentIndex: parentIndex, id: child.id, parent: f.id, localCount: child.localCount, tree: true, guide: guide, cells: []string{symbol + name, child.instance, child.category, ""}})
+			results = append(results, entry{group: child.stats, parentIndex: parentIndex, id: child.id, parent: f.id, localCount: child.localCount, tree: true, guide: guide, cells: []string{symbol + name, child.instance, child.space, ""}})
 			if m.isCollapsed(child.id) {
 				collect(child)
 			} else {
@@ -463,6 +512,9 @@ func (m *model) treeEntries() []entry {
 					name = filepath.Base(r.NamespacePath)
 				}
 				f.items[i] = projectEntry(r, name)
+			}
+			if m.view != "local" && m.view != "workspace" {
+				labelCheckouts(f.items)
 			}
 		}
 		for i, item := range f.items {
@@ -495,9 +547,9 @@ func (m model) projectDetail(row domain.Row) []string {
 	if project == "" {
 		project = row.Key.String()
 	}
-	category := row.Category()
-	if category == "" {
-		category = m.tr("Uncategorized")
+	space := row.Workspace()
+	if space == "" {
+		space = m.tr("Unassigned")
 	}
 	path := row.LocalPath
 	if path == "" {
@@ -506,7 +558,7 @@ func (m model) projectDetail(row domain.Row) []string {
 	lines := []string{
 		m.tr("Project") + ": " + project,
 		m.tr("State") + ": " + m.stateLabel(projectStatus(row)),
-		m.tr("Category") + ": " + category,
+		m.tr("Workspace") + ": " + space,
 		m.tr("Local path") + ": " + path,
 		m.tr("Repository") + ": " + strings.TrimSpace(row.Project.Key.String()+" "+row.Visibility),
 		m.tr("Web URL") + ": " + row.Web,
@@ -539,11 +591,14 @@ func (m model) projectDetail(row domain.Row) []string {
 }
 
 func (m model) operationTarget(op domain.Operation) string {
+	if op.Kind == "scan workspace" {
+		return op.Progress
+	}
 	if op.ProjectID == 0 {
 		return op.Instance
 	}
 	if row := m.row(op.Key); row != nil && row.NamespacePath != "" {
-		return op.Instance + "/" + row.NamespacePath
+		return row.SourceName() + "/" + row.NamespacePath
 	}
 	return op.Key.String()
 }

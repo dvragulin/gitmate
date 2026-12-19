@@ -31,7 +31,7 @@ func TestDiscoveryResumesPerSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults()
-	cfg.Workspace.Root = filepath.Join(root, "workspace")
+	cfg.Workspaces[0].Path = filepath.Join(root, "workspace")
 	cfg.Sync.Discovery.Interval = 45 * time.Minute
 	cfg.GitLab.Instances = []config.Instance{{Name: "lab", URL: server.URL, TokenEnv: "GITMATE_TEST_TOKEN"}}
 	cfg.GitHub.Instances = []config.Instance{{Name: "hub", URL: server.URL, TokenEnv: "GITMATE_TEST_TOKEN"}}

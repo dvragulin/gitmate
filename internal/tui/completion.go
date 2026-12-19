@@ -63,7 +63,7 @@ func (m model) suggestions() []suggestion {
 		var options []suggestion
 		for _, row := range rows {
 			next := token.before + row.command
-			if row.command == "category" && token.after == "" {
+			if row.command == "workspace" && token.after == "" {
 				next += " "
 			}
 			options = append(options, suggestion{entry: row, value: next + token.after, caret: utf8.RuneCountInString(next)})
@@ -72,18 +72,18 @@ func (m model) suggestions() []suggestion {
 	}
 	args := strings.Fields(strings.TrimPrefix(strings.TrimSpace(token.before), ":"))
 	switch name := args[0]; {
-	case name == "category":
+	case name == "workspace":
 		start := strings.IndexFunc(value, unicode.IsSpace)
 		if start < 0 {
 			return nil
 		}
 		head := value[:start] + " "
 		rest := strings.TrimSpace(value[start:])
-		options := make([]suggestion, 0, len(m.snapshot.Categories))
-		for _, category := range m.snapshot.Categories {
-			if hasFoldPrefix(category, rest) {
-				full := head + category
-				options = append(options, suggestion{entry: entry{id: category, command: full, cells: []string{category, m.tr("Category")}},
+		options := make([]suggestion, 0, len(m.workspaceNames()))
+		for _, space := range m.workspaceNames() {
+			if hasFoldPrefix(space, rest) {
+				full := head + space
+				options = append(options, suggestion{entry: entry{id: space, command: full, cells: []string{space, m.tr("Workspace")}},
 					value: full, caret: utf8.RuneCountInString(full)})
 			}
 		}
@@ -136,8 +136,8 @@ func (m model) filterSuggestions(token inputToken) []suggestion {
 		for _, instance := range m.snapshot.Instances {
 			values = append(values, instance.Name)
 		}
-	case "category":
-		values = m.snapshot.Categories
+	case "workspace":
+		values = m.workspaceNames()
 	case "status":
 		values = filterStatuses
 	case "local", "archived":

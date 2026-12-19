@@ -103,7 +103,7 @@ func TestForgetMissingConfirmation(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 34})
 	r := m.row(m.snapshot.Rows[0].Key)
 	r.Repo = domain.Repository{}
-	r.Assignment = &domain.Assignment{Key: r.Key, Managed: true, Category: "home", RelativePath: "temp"}
+	r.Assignment = &domain.Assignment{Key: r.Key, Managed: true, Workspace: "home", RelativePath: "temp"}
 	r.LocalPath = "/workspace/home/temp"
 	pressKey(m, tea.KeySpace)
 	typeKey(m, "a")

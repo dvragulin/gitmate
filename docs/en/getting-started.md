@@ -28,7 +28,7 @@ brew untap dvragulin/gitmate
 
 ## Build from source
 
-Install Git, Make and Go 1.23 or later. If you have an existing checkout, run only the last two commands from its root.
+Install Git, Make and Go 1.26.0 or later. If you have an existing checkout, run only the last two commands from its root.
 
 ```sh
 git clone https://github.com/dvragulin/gitmate.git
@@ -47,15 +47,32 @@ gitmate init
 
 `init` prints the configuration directory. The default is `~/.config/gitmate`. If `XDG_CONFIG_HOME` is set, GitMate uses `$XDG_CONFIG_HOME/gitmate`.
 
-## Connect a source
+## Open existing repositories
 
-Open `config.yaml` in the directory printed by `init`. The following example defines one GitLab source and one GitHub source. Keep only the providers you use and replace the example GitLab URL. If you have existing assignments, keep their category and source names.
+For local use, set `workspaces` in `config.yaml` to the directories containing your checkouts. The initial configuration scans `~/GIT`. For a checkout at `~/code/team/api`, use `~/code` or `~/code/team` as the workspace. The scanner starts below the workspace root.
 
 ```yaml
 version: 1
-workspace:
-  root: ~/GIT
-  categories: [work, personal]
+workspaces:
+  - name: work
+    path: ~/code
+    default: true
+```
+
+Run `gitmate check-config`, start `gitmate` and open `:local`. If you add a checkout while GitMate is running, open `:workspaces`, highlight its workspace and press `s`. See [Workspaces](workspace.md) for multiple copies and path changes.
+
+## Connect a source
+
+Quit GitMate before editing `config.yaml`. The example below includes two workspaces and both providers. Keep your own workspace paths, add only the providers you use and replace the example GitLab URL.
+
+```yaml
+version: 1
+workspaces:
+  - name: work
+    path: ~/GIT/work
+    default: true
+  - name: personal
+    path: ~/GIT/personal
 
 gitlab:
   instances:
@@ -82,12 +99,12 @@ gitmate check-config
 gitmate
 ```
 
-`check-config` checks the local configuration. Press `r` in the catalog to check API access and refresh the projects. Panel **[2]** shows each source. An empty catalog on a fresh install is expected until the first successful discovery.
+`check-config` checks the local configuration. Press `r` in the catalog to check API access and refresh the projects. Panel **[2]** shows each source. Remote projects appear after the first successful refresh. GitMate links existing checkouts to projects by matching their `origin` URLs.
 
 ## Cloning a repository
 
 1. Press `/`, type part of a name and press `Enter`. Select a repository with `Space`. The cursor may move to the next row. Check the selection count.
-2. Press `c`. If the project has no assignment, choose a category and press `Enter`.
+2. Press `c`. If the project has no assignment, choose a workspace and press `Enter`.
 3. Keep the full path or choose a prefix to remove with `↑` and `↓`. Press `]` to inspect the destination, then `[` to return.
 4. Review the paths and confirm. Follow the job in **[4] Progress**.
 5. Click **Local** or type `:local` and press `Enter`. Focus the checkout and press `e` to open it in your editor.

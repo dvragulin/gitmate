@@ -8,7 +8,10 @@ Start with the [minimal working file](getting-started.md) or the [full example](
 
 ## Sources and paths
 
-- `version: 1` is the configuration schema. Set `workspace.root` to the parent directory for checkouts. Each entry in `workspace.categories` is a single folder name. Manage existing categories through `:categories` so GitMate can plan moves.
+- `version: 1` identifies the configuration format. List at least one workspace under `workspaces`. Each requires a unique `name` and a `path`. Set `default: true` on one entry or the first entry will be used.
+- GitMate starts with one workspace named `default` at `~/GIT`. Use `:workspaces` to rename it, change its path or add more roots. Workspace names must be unique regardless of case. The [multi-workspace example](../../examples/workspaces.yaml) uses five independent roots.
+- `ui.autoScan` defaults to `true`. Turning it off disables automatic searches for new checkouts. Known paths are still checked. You can [scan a workspace manually](workspace.md#find-existing-repositories).
+- Both source sections are optional for local use. Without a configured source, a checkout with an `origin` appears as **Unlinked**.
 - Each entry in `gitlab.instances` or `github.instances` needs a stable `name` unique across both providers, ignoring case. Assignments use this name and the numeric project ID. Renaming a source breaks the association.
 - For GitLab, set `url` to the server base, such as `https://gitlab.example.com`. GitMate requests projects and groups visible to the token.
 - For GitHub, the default API base is `https://api.github.com`. For Enterprise, supply the API base. Discovery requests repositories you own or can access through organization membership (`owner,organization_member`).
@@ -51,8 +54,8 @@ On Linux, GitMate uses `xdg-open` for URLs and directories and prefers `wl-copy`
 
 | File | Contents |
 | --- | --- |
-| `config.yaml` | Sources, schedules, tools and [interface settings](appearance.md) |
-| `assignments.yaml` | Project paths, categories, managed checkouts and visibility |
+| `config.yaml` | Workspace roots, sources, schedules, tools and [interface settings](appearance.md) |
+| `assignments.yaml` | Checkout paths, stored origin identifiers and visibility settings |
 | `catalog.db` | SQLite catalog, Git state and operation history |
 | `ui-state.yaml` | Layout, collapsed folders and search history |
 | `logs/gitmate.log` | Rotating log, by default `info`, 10 MB per file and three backups |

@@ -76,6 +76,7 @@ func UpdateUI(path string, expected, next UI, before, after Launchers) error {
 		{"scrollOffset", expected.ScrollOffset, next.ScrollOffset}, {"treeGuides", expected.TreeGuides, next.TreeGuides},
 		{"compactFolders", expected.CompactFolders, next.CompactFolders}, {"defaultTree", expected.DefaultTree, next.DefaultTree},
 		{"showScrollbar", expected.ShowScrollbar, next.ShowScrollbar},
+		{"autoScan", expected.AutoScan, next.AutoScan},
 		{"groupDiskUsage", expected.GroupDiskUsage, next.GroupDiskUsage},
 		{"showDashboard", expected.ShowDashboard, next.ShowDashboard}, {"liveSearch", expected.LiveSearch, next.LiveSearch},
 		{"squareBorders", expected.SquareBorders, next.SquareBorders},

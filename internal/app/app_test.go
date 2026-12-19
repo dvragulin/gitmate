@@ -114,8 +114,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults()
-	cfg.Workspace.Root = filepath.Join(root, "ws")
-	cfg.Workspace.Categories = []string{"home", "moved"}
+	cfg.Workspaces = []config.Workspace{{Name: "home", Path: filepath.Join(root, "ws", "home"), Default: true}, {Name: "moved", Path: filepath.Join(root, "ws", "moved"), Default: false}}
 	cfg.Sync.Discovery.OnStartup = true
 	cfg.Sync.Discovery.Interval = time.Hour
 	cfg.Sync.Fetch.Interval = 500 * time.Millisecond
@@ -173,7 +172,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(cfg.Workspace.Root, "home", "repo"); plan.Changes[0].To != want {
+	if want := filepath.Join(cfg.Workspaces[0].Path, "repo"); plan.Changes[0].To != want {
 		t.Fatalf("target=%q want %q", plan.Changes[0].To, want)
 	}
 	if err := core.Commit(plan, []domain.Key{key}); err != nil {
@@ -254,7 +253,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved := wait(t, core, func(s Snapshot) bool {
-		return projectRow(s, key).Category() == "moved" && completed(s, "assign", domain.Success, key)
+		return projectRow(s, key).Workspace() == "moved" && completed(s, "assign", domain.Success, key)
 	})
 	row := projectRow(moved, key)
 	if row.Assignment.RelativePath != "repo" || row.Assignment.Origin != primary.URL+"/team/repo.git" {
@@ -266,19 +265,13 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("old clone path still exists: %v", err)
 	}
-	if err := core.DeleteCategory("moved"); err == nil {
-		t.Fatal("deleted non-empty category")
-	}
-	plan, err = core.PlanRename("moved", "new-category")
-	if err != nil {
+	if err := core.EditWorkspace("moved", "new-space", row.Assignment.WorkspacePath); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Commit(plan, nil); err != nil {
-		t.Fatal(err)
+	afterRename, err := core.Snapshot()
+	if err != nil || projectRow(afterRename, key).LocalPath != row.LocalPath || projectRow(afterRename, key).Workspace() != "new-space" {
+		t.Fatal("rename changed path", err)
 	}
-	wait(t, core, func(s Snapshot) bool {
-		return projectRow(s, key).Category() == "new-category" && completed(s, "rename-category", domain.Success, key)
-	})
 
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
@@ -295,14 +288,14 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	core.Start()
 	reopened := wait(t, core, func(s Snapshot) bool { return projectRow(s, key).Repo.Present })
 	row = projectRow(reopened, key)
-	if row.Available || !row.Repo.Git.Dirty || row.Category() != "new-category" || !row.Assignment.Managed {
+	if row.Available || !row.Repo.Git.Dirty || row.Workspace() != "new-space" || !row.Assignment.Managed {
 		t.Fatalf("catalog deletion or offline startup lost repository: %+v", row)
 	}
 	if err := os.Rename(row.LocalPath, filepath.Join(root, "offline-backup")); err != nil {
 		t.Fatal(err)
 	}
 	missing := wait(t, core, func(s Snapshot) bool { return projectRow(s, key).Status("missing") })
-	if r := projectRow(missing, key); r.Assignment == nil || !r.Assignment.Managed || r.Category() != "new-category" {
+	if r := projectRow(missing, key); r.Assignment == nil || !r.Assignment.Managed || r.Workspace() != "new-space" {
 		t.Fatalf("missing checkout lost persistent placement: %+v", r)
 	}
 	if data, err := os.ReadFile(paths.Log); err != nil || strings.Contains(string(data), "primary-secret") || strings.Contains(string(data), "secondary-secret") {
@@ -456,7 +449,7 @@ func TestGitLabAndGitHubShareCatalogWithoutSharingProjectIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults()
-	cfg.Workspace.Root = filepath.Join(root, "workspace")
+	cfg.Workspaces[0].Path = filepath.Join(root, "workspace")
 	cfg.GitLab.Instances = []config.Instance{{Name: "lab", URL: host.URL + "/lab", TokenEnv: "TEST_GITLAB_SOURCE"}}
 	cfg.GitHub.Instances = []config.Instance{{Name: "hub", URL: host.URL + "/hub", TokenEnv: "TEST_GITHUB_SOURCE"}}
 	unlock, err := paths.Lock()

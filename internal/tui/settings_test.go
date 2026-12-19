@@ -120,8 +120,8 @@ func TestDashboardSkinSeparatesLabelsValuesAndStates(t *testing.T) {
 			t.Fatalf("missing %s: %s", token, status)
 		}
 	}
-	project := m.dashboardBody([]string{"State: Dirty   Category: work"}, 60)[0]
-	for _, token := range []string{"[label=State:]", "[label=Category:]", "[text=work]"} {
+	project := m.dashboardBody([]string{"State: Dirty   Workspace: work"}, 60)[0]
+	for _, token := range []string{"[label=State:]", "[label=Workspace:]", "[text=work]"} {
 		if !strings.Contains(project, token) {
 			t.Fatal(project)
 		}

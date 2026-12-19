@@ -16,14 +16,14 @@ type commandGroup struct {
 var commands = []commandGroup{
 	{"Catalog", []commandItem{
 		{"projects", "All projects"}, {"local", "Local checkouts"}, {"remote", "Remote only"},
-		{"issues", "Repository issues"}, {"dirty", "Local changes"}, {"outdated", "Behind upstream"}, {"uncategorized", "Uncategorized"},
+		{"issues", "Repository issues"}, {"dirty", "Local changes"}, {"outdated", "Behind upstream"}, {"unassigned", "Unassigned"},
 		{"hidden", "Manually hidden projects"}, {"selected", "Selected projects"},
 	}},
 	{"Trees", []commandItem{
-		{"gitlab", "GitLab groups and projects"}, {"github", "GitHub owners and repositories"}, {"workspace", "Workspace categories and paths"},
+		{"gitlab", "GitLab groups and projects"}, {"github", "GitHub owners and repositories"}, {"workspace", "Workspace paths"},
 	}},
 	{"Overview", []commandItem{
-		{"categories", "Categories"}, {"instances", "Repository sources"},
+		{"workspaces", "Workspaces"}, {"instances", "Repository sources"},
 		{"notifications", "Notification history"}, {"settings", "Interface settings"}, {"columns", "Project columns"}, {"queue", "Operation queue"}, {"logs", "Logs"}, {"help", "Keyboard shortcuts"},
 	}},
 }
@@ -39,13 +39,13 @@ func commandView(name string) bool {
 
 func (m *model) validCommand(raw string) bool {
 	name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(raw), ":"), " ")
-	return commandView(name) || name == "category" || name == "q" || name == "quit" || m.settings.aliases[name] != ""
+	return commandView(name) || name == "q" || name == "quit" || m.settings.aliases[name] != ""
 }
 
 func (m *model) command(raw string) tea.Cmd {
 	name, arg, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), ":")), " ")
 	arg = strings.TrimSpace(arg)
-	if alias := m.settings.aliases[name]; !commandView(name) && name != "category" && name != "q" && name != "quit" && alias != "" {
+	if alias := m.settings.aliases[name]; !commandView(name) && name != "q" && name != "quit" && alias != "" {
 		name, raw, _ = strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(alias), ":")), " ")
 		arg = strings.TrimSpace(raw + " " + arg)
 	}
@@ -56,6 +56,8 @@ func (m *model) command(raw string) tea.Cmd {
 			return nil
 		}
 		m.openMenu(name)
+	case name == "workspace" && slices.Contains(m.workspaceNames(), arg):
+		m.setView("workspace", arg)
 	case commandView(name):
 		if name == "selected" && arg == "" {
 			m.query, m.filter, m.filteredCollapsed = "", nil, nil
@@ -75,10 +77,6 @@ func (m *model) command(raw string) tea.Cmd {
 			m.remember(arg)
 		}
 		m.setView(name, "")
-	case name == "category" && arg == "":
-		return m.prompt("command", "category ")
-	case name == "category" && slices.Contains(m.snapshot.Categories, arg):
-		m.setView("category", arg)
 	case name == "q" || name == "quit":
 		return tea.Quit
 	case name != "":
@@ -110,7 +108,7 @@ func (m *model) commandEntries(text string) []entry {
 	for _, group := range commands {
 		add(group.title, group.items)
 	}
-	add("Other", []commandItem{{"category", "Open a category by name"}, {"q", "Quit"}, {"quit", "Quit"}})
+	add("Other", []commandItem{{"q", "Quit"}, {"quit", "Quit"}})
 	var aliases []commandItem
 	for _, name := range sortedKeys(m.settings.aliases) {
 		aliases = append(aliases, commandItem{name, m.settings.aliases[name]})
@@ -129,7 +127,7 @@ func (m model) keyEntries() []entry {
 			{"d", "Delete local folders or forget missing checkouts"},
 			{"F", "Fetch origin refs, keep the current branch"},
 			{"c", "Clone or restore a checkout"},
-			{"m", "Assign a category"},
+			{"m", "Assign a workspace"},
 			{"r", "Refresh the catalog"},
 			{"Enter", "Details or expand/collapse group"},
 			{"x", "Cancel an active job in :queue"},
@@ -151,7 +149,7 @@ func (m model) keyEntries() []entry {
 		{"Actions", []commandItem{
 			{"a m", "Switch to default branch"}, {"a b", "Switch branch"}, {"a u", "Set upstream"},
 			{"a s", "Fetch and pull with fast-forward only"}, {"a P", "Prune origin"}, {"a D", "Clean merged branches"},
-			{"a Y", "Copy paths"}, {"a B", "Open current project in browser"}, {"a a", "Assign a category"},
+			{"a Y", "Copy paths"}, {"a B", "Open current project in browser"}, {"a a", "Assign a workspace"},
 		}},
 		{"Panels and commands", []commandItem{
 			{"1 / 2 / 3", "Catalog / Status / Project"},
@@ -190,8 +188,8 @@ func (m model) keyEntries() []entry {
 		{"Tools", []commandItem{
 			{"l", "Lazygit"}, {"t", "Terminal"}, {"o", "File manager"}, {"e", "Editor"}, {"b", "Browser"}, {"y", "Copy path"},
 		}},
-		{"Categories and settings", []commandItem{
-			{"n / R / d", "Create / rename / delete empty category"},
+		{"Workspaces and settings", []commandItem{
+			{"n / e / d", "Add / edit / remove workspace"}, {"s / D", "Scan workspace / set default"},
 			{"[ / ]", "Switch tabs in settings, batch review and path preview"},
 			{"Space · ←/→", "Change option or toggle column"},
 			{"J/K", "Move column down / up"},

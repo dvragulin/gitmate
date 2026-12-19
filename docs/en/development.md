@@ -6,7 +6,7 @@ Run `bash scripts/check-publication.sh` with Python 3 and [Gitleaks](https://git
 
 ## Build and test
 
-Use Git, Make, Go 1.23 or later and a C compiler for the race detector. Run commands from the repository root.
+Use Git, Make, Go 1.26.0 or later and a C compiler for the race detector. Run commands from the repository root.
 
 ```sh
 make build
@@ -69,3 +69,9 @@ The subshell isolates both the configuration directory and the default workspace
 | [themes](../../themes) | Embedded YAML palettes |
 
 Use local HTTP test servers and temporary Git repositories for integration tests. For UI changes, check both languages, narrow terminals and keyboard shortcuts in each affected panel. Keep [English](keyboard-shortcuts.md) and [Russian](../ru/keyboard-shortcuts.md) key references in sync.
+
+## Follow-up work
+
+- Add tags for grouping projects independently of filesystem layout.
+- Revisit automatic workspace selection and clone placement after testing multiple checkouts.
+- Refine management of standalone repositories and manual linking to remote projects.

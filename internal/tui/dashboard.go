@@ -359,7 +359,9 @@ func (m model) statusSummary(width, budget int) []string {
 	if api.Limit > 0 && (api.Busy() || budget > 1) {
 		lines = append(lines, m.trf("API: %d/%d busy", api.Active, api.Limit))
 	}
-	if m.workspace != "" {
+	if n := len(m.snapshot.Workspaces); n > 1 {
+		lines = append(lines, m.tr("Workspaces")+": "+fmt.Sprint(n)+" · :workspaces")
+	} else if m.workspace != "" {
 		root := shortHome(m.workspace)
 		label := m.tr("Workspace root") + ": "
 		if ansi.StringWidth(label+root) > width-4 {
@@ -386,7 +388,7 @@ func (m model) activeOperations() []domain.Operation {
 func (m model) operationLine(op domain.Operation) string {
 	name := m.tr(operationName(op.Kind))
 	target := op.Instance
-	if op.ProjectID > 0 {
+	if op.ProjectID != 0 {
 		if row := m.row(op.Key); row != nil {
 			path := row.NamespacePath
 			target = path[strings.LastIndex(path, "/")+1:]
@@ -459,9 +461,9 @@ func (m model) contextSummary() (string, []string) {
 	switch {
 	case active.row != nil:
 		r := active.row
-		category := r.Category()
-		if category == "" {
-			category = m.tr("Uncategorized")
+		space := r.Workspace()
+		if space == "" {
+			space = m.tr("Unassigned")
 		}
 		name := r.NamespacePath
 		if name == "" {
@@ -474,7 +476,7 @@ func (m model) contextSummary() (string, []string) {
 		if localPath == "" {
 			localPath = "—"
 		}
-		lines := []string{m.tr("Project") + ": " + name, m.tr("State") + ": " + m.stateLabel(projectState(*r)), m.tr("Category") + ": " + category, m.tr("Local path") + ": " + localPath}
+		lines := []string{m.tr("Project") + ": " + name, m.tr("State") + ": " + m.stateLabel(projectState(*r)), m.tr("Workspace") + ": " + space, m.tr("Local path") + ": " + localPath}
 		if r.Repo.Git.Branch != "" {
 			line := m.tr("Branch") + ": " + r.Repo.Git.Branch
 			if r.Repo.Git.Upstream != "" {
@@ -494,12 +496,12 @@ func (m model) contextSummary() (string, []string) {
 			git := r.Repo.Git
 			lines = append(lines, m.trf("Changes: %d tracked · %d untracked", git.Changed, git.Untracked), m.tr("Last fetch")+": "+m.age(r.Repo.LastFetch))
 		}
-		lines = append(lines, m.tr("Source")+": "+r.Instance)
+		lines = append(lines, m.tr("Source")+": "+r.SourceName())
 		return "Project", lines
 	case active.tree:
 		return "Group", m.groupLines(active)
-	case active.category != "":
-		return "Category", []string{active.category, m.tr("Projects") + ": " + active.cells[1] + " · " + m.tr("Local") + ": " + active.cells[2]}
+	case active.space != "":
+		return "Workspace", []string{active.space + " · " + active.cells[4], active.cells[3], m.tr("Projects") + ": " + active.cells[1] + " · " + m.tr("Local") + ": " + active.cells[2] + m.diskUsage(active)}
 	case active.operation > 0:
 		for _, op := range m.snapshot.Operations {
 			if op.ID == active.operation {

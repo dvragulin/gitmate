@@ -36,9 +36,9 @@ func Relative(projectPath, namespaceRoot string) (string, error) {
 
 // ProposedAssignment resolves the path choice without touching the filesystem.
 // Assign checks the complete plan for conflicts before it can be committed.
-func ProposedAssignment(project domain.Project, current domain.Assignment, category, namespace string, keep bool) (domain.Assignment, error) {
+func ProposedAssignment(project domain.Project, current domain.Assignment, space, namespace string, keep bool) (domain.Assignment, error) {
 	next := current
-	next.Key, next.Category = project.Key, category
+	next.Key, next.Workspace = project.Key, space
 	if next.RelativePath == "" || !keep {
 		path, err := Relative(project.NamespacePath, namespace)
 		if err != nil {
@@ -50,7 +50,7 @@ func ProposedAssignment(project domain.Project, current domain.Assignment, categ
 }
 
 func AssignmentPath(root string, a domain.Assignment) string {
-	return filepath.Join(root, a.Category, filepath.FromSlash(a.RelativePath))
+	return filepath.Join(root, filepath.FromSlash(a.RelativePath))
 }
 
 // PathConflicts returns one conflicting peer for every duplicate or nested
@@ -79,10 +79,8 @@ func PathConflicts(root string, paths map[domain.Key]string) map[domain.Key]doma
 }
 
 func (w *Workspace) Path(a domain.Assignment) string {
-	return AssignmentPath(w.root, a)
+	return AssignmentPath(a.WorkspacePath, a)
 }
-
-func (w *Workspace) Root() string { return w.root }
 
 func splitPath(path string) []string { return strings.Split(strings.TrimPrefix(path, "/"), "/") }
 
@@ -134,11 +132,18 @@ func directoryID(path string) (identity, error) {
 }
 
 func (w *Workspace) checkPath(path string) (bool, error) {
-	relative, err := filepath.Rel(w.root, path)
+	var root string
+	for _, r := range *w.roots.Load() {
+		if strings.HasPrefix(path, r.Path+"/") {
+			root = r.Path
+			break
+		}
+	}
+	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == "." || !validRelative(filepath.ToSlash(relative)) {
 		return false, fmt.Errorf("path is outside the workspace or has an invalid component: %q", path)
 	}
-	fd, err := openDir(w.root, false)
+	fd, err := openDir(root, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}

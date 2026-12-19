@@ -1,5 +1,11 @@
 version: 1
+workspaces:
+  - name: default
+    path: ~/GIT
+    default: true
+
 ui:
+  autoScan: true
   # Place themes/forest.yaml next to this config under themes/.
   skin: forest
   defaultTree: true

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"sync/atomic"
 
 	"gitmate/internal/app"
 	"gitmate/internal/domain"
@@ -10,8 +11,10 @@ import (
 )
 
 type deleteReview struct {
-	keys   []domain.Key
-	cancel context.CancelFunc
+	completed atomic.Int64
+	total     int
+	keys      []domain.Key
+	cancel    context.CancelFunc
 }
 
 type deleteReviewMsg struct {
@@ -33,12 +36,12 @@ func (m *model) reviewDelete() tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	review := &deleteReview{keys, cancel}
+	review := &deleteReview{keys: keys, cancel: cancel, total: len(local)}
 	m.checkDelete, m.busy = review, true
 	core := m.core
 	return func() tea.Msg {
 		defer cancel()
-		plans, err := core.PlanDelete(ctx, local)
+		plans, err := core.PlanDelete(ctx, local, func(n int) { review.completed.Store(int64(n)) })
 		return deleteReviewMsg{review, plans, err}
 	}
 }
@@ -103,7 +106,7 @@ func (m *model) showDelete(msg deleteReviewMsg) {
 		d.title = m.trf("Forget missing checkouts · %d", len(msg.plans))
 		d.lines = []string{m.tr("These folders are missing. Remove their local records?")}
 	}
-	d.lines = append(d.lines, m.tr("Local paths, categories and cached Git state will be cleared. Remotes are kept."))
+	d.lines = append(d.lines, m.tr("Local paths and cached Git state will be cleared. Remotes are kept."))
 	if m.selectedOutside > 0 {
 		d.lines = append(d.lines, m.trf("%d selected outside this view. Review all targets below.", m.selectedOutside))
 	}
@@ -113,7 +116,7 @@ func (m *model) showDelete(msg deleteReviewMsg) {
 	for _, plan := range d.deletions {
 		r := m.row(plan.Assignment.Key)
 		if plan.Missing() {
-			d.lines = append(d.lines, "", r.Instance+"  "+r.NamespacePath, "  "+m.tr("Forget only")+" · "+plan.Path)
+			d.lines = append(d.lines, "", r.SourceName()+"  "+r.NamespacePath, "  "+m.tr("Forget only")+" · "+plan.Path)
 			continue
 		}
 		g := plan.Status
@@ -128,7 +131,7 @@ func (m *model) showDelete(msg deleteReviewMsg) {
 		if g.Dirty {
 			state += " · " + m.trf("Changes: %d tracked · %d untracked", g.Changed, g.Untracked)
 		}
-		d.lines = append(d.lines, "", r.Instance+"  "+r.NamespacePath, "  "+plan.Path, "  "+state)
+		d.lines = append(d.lines, "", r.SourceName()+"  "+r.NamespacePath, "  "+plan.Path, "  "+state)
 	}
 	m.dismissToast()
 	m.dialog = d

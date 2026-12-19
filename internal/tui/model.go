@@ -94,7 +94,7 @@ type model struct {
 	core                           *app.App
 	snapshot                       app.Snapshot
 	width, height                  int
-	view, category, query, notice  string
+	view, space, query, notice     string
 	filter                         []expression
 	entries                        []entry
 	projectCount, projectTotal     int
@@ -107,6 +107,8 @@ type model struct {
 	mode                           string
 	dialog                         *dialog
 	logs                           []string
+	waitLabel                      string
+	busySince, readSince           time.Time
 	busy                           bool
 }
 
@@ -118,7 +120,7 @@ type entry struct {
 	activeOp             bool
 	cells                []string
 	row                  *domain.Row
-	category             string
+	space                string
 	operation            int64
 	tree                 bool
 	parentIndex          int
@@ -130,6 +132,8 @@ type entry struct {
 }
 
 type dialog struct {
+	editRoot    string
+	canKeep     bool
 	filter      string
 	filtering   bool
 	allActions  []actionItem
@@ -150,7 +154,7 @@ type dialog struct {
 	lines               []string
 	cursor, offset      int
 	keys, cloneAfter    []domain.Key
-	category            string
+	space               string
 	detail              *domain.Key
 	operation           int64
 	visibility          bool
@@ -261,7 +265,7 @@ func (m *model) Init() tea.Cmd {
 }
 
 func (m *model) animate() tea.Cmd {
-	if m.animating || (m.toast == nil || m.toast.failed) && len(m.successUntil) == 0 && !m.discovering() && len(m.activeOperations()) == 0 {
+	if m.animating || !m.busy && m.readSince.IsZero() && m.request.pending == "" && !m.request.running && (m.toast == nil || m.toast.failed) && len(m.successUntil) == 0 && !m.discovering() && len(m.activeOperations()) == 0 {
 		return nil
 	}
 	m.animating = true
@@ -278,6 +282,7 @@ func (m model) refreshTick() tea.Cmd {
 }
 
 func (m *model) read(wantLogs bool) tea.Cmd {
+	m.readSince = time.Now()
 	core, settings := m.core, m.settings
 	version, refresh := m.settingsVersion, m.refreshVersion
 	check := settings.ui.Reactive && settings.dir != "" && time.Now().After(m.nextSettingsCheck)
@@ -321,6 +326,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		*m.lastFrame = ""
 	}
 	_, cmd := m.update(msg)
+	if m.busy && m.busySince.IsZero() {
+		m.busySince = time.Now()
+	} else if !m.busy {
+		m.busySince = time.Time{}
+		m.waitLabel = ""
+	}
 	if next := m.animate(); next != nil {
 		cmd = tea.Batch(cmd, next)
 	}
@@ -426,6 +437,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.refreshVersion != m.refreshVersion {
 			return m, nil
 		}
+		m.readSince = time.Time{}
 		if m.request.submitted {
 			m.request.pending = ""
 		}
@@ -442,6 +454,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.lookup.result = nil
 			}
 			m.snapshot = msg.state
+			if m.core != nil {
+				m.workspace = m.core.WorkspaceRoot()
+			}
 			if changed {
 				m.indexRows()
 			}
@@ -510,9 +525,6 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				lines = append(lines, c.After.Key.String())
 			}
 			lines = append(lines, "    → "+c.To)
-		}
-		if msg.plan.NewCategory != "" {
-			lines = append([]string{msg.plan.Category + " → " + msg.plan.NewCategory}, lines...)
 		}
 		if len(msg.cloneAfter) > 0 {
 			lines = append(lines, m.trf("Cloning will start for %d projects after saving.", len(msg.cloneAfter)))
@@ -626,7 +638,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	m.mouseCursor = false
-	if m.demo && slices.Contains([]string{"r", "h", "H", "d", "F", "p", "c", "m", "l", "t", "o", "e", "b", "y", "u", "n", "R", "x"}, key) {
+	if m.demo && (m.view == "workspaces" && (key == "s" || key == "D") || slices.Contains([]string{"r", "h", "H", "d", "F", "p", "c", "m", "l", "t", "o", "e", "b", "y", "u", "n", "R", "x"}, key)) {
 		m.readOnly()
 		return nil
 	}
@@ -775,7 +787,14 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		if hasProjects(m.view) {
 			m.openActions()
 		}
+	case "D":
+		if m.view == "workspaces" && active.space != "" {
+			return m.run("Default workspace changed", func() error { return m.core.DefaultWorkspace(active.space) })
+		}
 	case "s":
+		if m.view == "workspaces" && active.space != "" {
+			return m.run("Workspace scan queued", func() error { return m.core.ScanWorkspace(active.space) })
+		}
 		if hasProjects(m.view) {
 			m.openSort()
 		}
@@ -838,30 +857,25 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		case active.tree:
 			m.setCollapsed(active.id, !m.isCollapsed(active.id))
 			m.rebuild()
-		case active.category != "":
-			m.setView("category", active.category)
+		case active.space != "":
+			m.setView("workspace", active.space)
 		case active.operation > 0:
 			m.dialog = &dialog{kind: "detail", title: m.trf("Operation #%d", active.operation), operation: active.operation}
 		}
 	case "r":
 		return m.run("Catalog refresh queued", func() error { return m.core.Discover(true) })
 	case "n":
-		if m.view == "categories" {
-			return m.prompt("new-category", "")
-		}
-	case "R":
-		if m.view == "categories" && active.category != "" {
-			m.dialog = &dialog{category: active.category}
-			return m.prompt("rename-category", active.category)
+		if m.view == "workspaces" {
+			return m.prompt("new-space", "")
 		}
 	case "d":
 		if hasProjects(m.view) {
 			return m.reviewDelete()
 		}
-		if m.view == "categories" && active.category != "" {
-			name := active.category
-			m.confirm("Delete empty category", []string{name}, func() tea.Msg {
-				return resultMsg{notice: "Category deleted", err: m.core.DeleteCategory(name)}
+		if m.view == "workspaces" && active.space != "" {
+			name := active.space
+			m.confirm("Remove workspace", []string{name, m.tr("Files on disk will be kept.")}, func() tea.Msg {
+				return resultMsg{notice: "Workspace removed", err: m.core.DeleteWorkspace(name)}
 			})
 		}
 	case "x":
@@ -900,6 +914,10 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			m.confirmProjects("pull", keys)
 		}
 	case "l", "t", "o", "e", "b", "y":
+		if key == "e" && m.view == "workspaces" && active.space != "" {
+			m.dialog = &dialog{editRoot: active.space}
+			return m.prompt("edit-workspace", active.space)
+		}
 		if active.row == nil {
 			break
 		}
@@ -908,6 +926,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		keys := m.keys()
 		if key == "l" || key == "e" && terminalEditor(m.launchers.Editor) {
 			m.busy = true
+			m.waitLabel = "Opening external tool"
 			return func() tea.Msg {
 				cmd, release, err := m.core.External(name, k)
 				return launchMsg{name: name, clearKeys: keys, cmd: cmd, release: release, err: err}
@@ -966,6 +985,7 @@ func (m model) groupSelection(group entry) (anySelected, allSelected bool) {
 
 func (m *model) changeVisibility(notice string, change func() (workspace.Visibility, error)) tea.Cmd {
 	m.busy = true
+	m.waitLabel = "Saving visibility"
 	return func() tea.Msg {
 		state, err := change()
 		return visibilityMsg{state: state, notice: notice, err: err}
@@ -994,7 +1014,7 @@ func (m *model) indexRows() {
 			continue
 		}
 		old := previous[row.Key]
-		if old == nil || (old.Assignment != nil && old.Category() == row.Category() && old.Assignment.RelativePath == row.Assignment.RelativePath) {
+		if old == nil || (old.Assignment != nil && old.Workspace() == row.Workspace() && old.Assignment.RelativePath == row.Assignment.RelativePath) {
 			continue
 		}
 		// Reveal new destinations once. Later refreshes respect manual folds.
@@ -1019,14 +1039,14 @@ func (m *model) keys() []domain.Key {
 	return keys
 }
 
-func (m *model) setView(view, category string) {
+func (m *model) setView(view, space string) {
 	tree := view == "gitlab" || view == "github" || view == "workspace" || (m.settings.ui.DefaultTree && projectView(view))
-	m.switchView(view, category, tree, "")
+	m.switchView(view, space, tree, "")
 }
 
-func (m *model) switchView(view, category string, tree bool, fallback string) {
-	if hasProjects(m.view) && len(m.entries) > 0 && (view != m.view || category != m.category) {
-		m.positions[tabKey{m.view, m.category, m.tree}] = m.navigation()
+func (m *model) switchView(view, space string, tree bool, fallback string) {
+	if hasProjects(m.view) && len(m.entries) > 0 && (view != m.view || space != m.space) {
+		m.positions[tabKey{m.view, m.space, m.tree}] = m.navigation()
 	}
 	if view == "help" && m.view != "help" {
 		nav := m.navigation()
@@ -1034,12 +1054,12 @@ func (m *model) switchView(view, category string, tree bool, fallback string) {
 	}
 
 	m.horizontal, m.visual, m.mouseAnchor = 0, nil, ""
-	m.view, m.category, m.cursor, m.offset = view, category, 0, 0
+	m.view, m.space, m.cursor, m.offset = view, space, 0, 0
 	m.entries = nil
 	m.tree = tree
 	m.ensureSortColumn()
 	m.rebuild()
-	if nav, ok := m.positions[tabKey{view, category, tree}]; ok && nav.query == m.query {
+	if nav, ok := m.positions[tabKey{view, space, tree}]; ok && nav.query == m.query {
 		m.cursor = min(nav.cursor, max(0, len(m.entries)-1))
 		m.offset, m.horizontal = nav.offset, nav.horizontal
 		m.focusEntry(nav.id)
@@ -1269,16 +1289,29 @@ func (m *model) inputKey(msg tea.KeyMsg) tea.Cmd {
 				}
 			}
 			return nil
-		case "new-category":
-			return m.run("Category created", func() error { return m.core.CreateCategory(value) })
-		case "rename-category":
-			old := m.dialog.category
-			m.dialog = nil
-			m.busy = true
-			return func() tea.Msg {
-				plan, err := m.core.PlanRename(old, value)
-				return planMsg{plan: plan, err: err}
+		case "new-space", "edit-workspace":
+			if m.dialog == nil {
+				m.dialog = &dialog{}
 			}
+			m.dialog.space = value
+			return m.prompt("workspace-path", m.workspacePath(m.dialog.editRoot))
+		case "workspace-path":
+			name, old := m.dialog.space, m.dialog.editRoot
+			m.dialog = nil
+			if old == "" {
+				return m.run("Workspace created", func() error { return m.core.CreateWorkspace(name, value) })
+			}
+			root, err := config.ExpandRoot(value)
+			if err != nil {
+				m.notifyResult("", err)
+				return nil
+			}
+			save := func() error { return m.core.EditWorkspace(old, name, value) }
+			if previous := m.workspacePath(old); previous != root {
+				m.confirm("Change workspace path", []string{previous, "→ " + root, m.tr("Old paths will be detached. Files will stay in place.")}, func() tea.Msg { return resultMsg{notice: "Workspace updated", err: save()} })
+				return nil
+			}
+			return m.run("Workspace updated", save)
 		}
 		return nil
 	}

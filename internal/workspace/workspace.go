@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"sync"
+	"sync/atomic"
 
 	"gitmate/internal/config"
 	"gitmate/internal/domain"
@@ -35,7 +35,7 @@ func (v Visibility) clone() Visibility {
 }
 
 type Workspace struct {
-	root       string
+	roots      atomic.Pointer[[]config.Workspace]
 	paths      config.Paths
 	mu         sync.RWMutex
 	cfg        config.Config
@@ -45,16 +45,12 @@ type Workspace struct {
 }
 
 func Open(cfg config.Config, paths config.Paths) (*Workspace, error) {
-	root, err := config.ExpandRoot(cfg.Workspace.Root)
+	roots, err := expand(cfg.Workspaces)
 	if err != nil {
 		return nil, err
 	}
-	if fd, err := openDir(root, false); err == nil {
-		_ = os.NewFile(uintptr(fd), root).Close()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	w := &Workspace{root: root, paths: paths, cfg: cfg, items: make(map[domain.Key]domain.Assignment)}
+	w := &Workspace{paths: paths, cfg: cfg, items: make(map[domain.Key]domain.Assignment)}
+	w.roots.Store(&roots)
 	file := assignmentsFile{Version: 1}
 	if err := config.EnsureYAML(paths.Assignments, file); err != nil {
 		return nil, err
@@ -66,8 +62,16 @@ func Open(cfg config.Config, paths config.Paths) (*Workspace, error) {
 		return nil, fmt.Errorf("unsupported assignments.yaml version %d", file.Version)
 	}
 	for _, a := range file.Assignments {
-		if !config.ValidInstance(a.Instance) || a.ProjectID <= 0 ||
-			!config.ValidSegment(a.Category) || !validRelative(a.RelativePath) ||
+		if a.WorkspacePath == "" {
+			return nil, fmt.Errorf("assignment %s is missing workspace_path", a.Key)
+		}
+		i := slices.IndexFunc(roots, func(r config.Workspace) bool { return r.Path == a.WorkspacePath })
+		if i < 0 {
+			continue
+		}
+		a.Workspace = roots[i].Name
+		if !config.ValidInstance(a.Instance) || a.ProjectID == 0 || (a.ProjectID < 0 && (a.Instance != "local" || a.LocalOnly != (a.Origin == ""))) ||
+			!config.ValidSegment(a.Workspace) || !validRelative(a.RelativePath) ||
 			(a.NamespaceRoot != "" && !validRelative(a.NamespaceRoot)) {
 			return nil, fmt.Errorf("invalid assignment %s", a.Key)
 		}
@@ -78,7 +82,7 @@ func Open(cfg config.Config, paths config.Paths) (*Workspace, error) {
 	}
 	w.visibility = Visibility{HiddenProjects: make(map[domain.Key]bool, len(file.HiddenProjects)), HideArchived: file.HideArchived}
 	for _, key := range file.HiddenProjects {
-		if !config.ValidInstance(key.Instance) || key.ProjectID <= 0 {
+		if !config.ValidInstance(key.Instance) || key.ProjectID == 0 {
 			return nil, fmt.Errorf("invalid hidden project %s", key)
 		}
 		w.visibility.HiddenProjects[key] = true
@@ -96,19 +100,52 @@ func (w *Workspace) Get(key domain.Key) (domain.Assignment, bool) {
 	return a, ok
 }
 
-func (w *Workspace) Snapshot() ([]string, map[domain.Key]domain.Assignment, Visibility) {
+func (w *Workspace) Snapshot() ([]config.Workspace, map[domain.Key]domain.Assignment, Visibility) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return slices.Clone(w.cfg.Workspace.Categories), maps.Clone(w.items), w.visibility.clone()
+	return w.Roots(), maps.Clone(w.items), w.visibility.clone()
 }
 
-func (w *Workspace) SetHidden(keys []domain.Key, hidden bool) (Visibility, error) {
+// Checkouts maps server projects without a direct assignment to their scanned copies.
+type Checkouts map[domain.Key][]domain.Key
+
+// Resolve translates server preferences to visible row IDs on a detached snapshot.
+func (links Checkouts) Resolve(v Visibility) Visibility {
+	links.expand(v, nil)
+	return v
+}
+
+// When restoring a selection, split only the server preferences it touches.
+// Unselected siblings stay hidden in the same atomic write.
+func (links Checkouts) expand(v Visibility, selected map[domain.Key]bool) {
+	for project, keys := range links {
+		if !v.HiddenProjects[project] {
+			continue
+		}
+		if selected != nil && !slices.ContainsFunc(keys, func(k domain.Key) bool { return selected[k] }) {
+			continue
+		}
+		delete(v.HiddenProjects, project)
+		for _, key := range keys {
+			v.HiddenProjects[key] = true
+		}
+	}
+}
+
+func (w *Workspace) SetHidden(keys []domain.Key, hidden bool, links Checkouts) (Visibility, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	next := w.visibility.clone()
+	if !hidden && len(links) != 0 {
+		selected := make(map[domain.Key]bool, len(keys))
+		for _, k := range keys {
+			selected[k] = true
+		}
+		links.expand(next, selected)
+	}
 	changed := false
 	for _, key := range keys {
-		if !config.ValidInstance(key.Instance) || key.ProjectID <= 0 {
+		if !config.ValidInstance(key.Instance) || key.ProjectID == 0 {
 			return Visibility{}, fmt.Errorf("invalid project %s", key)
 		}
 		if next.HiddenProjects[key] == hidden {
@@ -173,57 +210,6 @@ func compareKeys(a, b domain.Key) int {
 	return cmp.Compare(a.ProjectID, b.ProjectID)
 }
 
-func (w *Workspace) saveCategories(categories []string) error {
-	if err := config.UpdateCategories(w.paths.Config, w.cfg.Workspace, categories); err != nil {
-		return err
-	}
-	w.cfg.Workspace.Categories = categories
-	return nil
-}
-
-func (w *Workspace) CreateCategory(name string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.blocked != nil {
-		return w.blocked
-	}
-	if err := w.newCategory(name); err != nil {
-		return err
-	}
-	return w.saveCategories(append(slices.Clone(w.cfg.Workspace.Categories), name))
-}
-
-func (w *Workspace) newCategory(name string) error {
-	if !config.ValidSegment(name) {
-		return fmt.Errorf("invalid category name %q", name)
-	}
-	for _, old := range w.cfg.Workspace.Categories {
-		if config.Fold(name) == config.Fold(old) {
-			return fmt.Errorf("category %q already exists", name)
-		}
-	}
-	_, err := w.checkPath(filepath.Join(w.root, name))
-	return err
-}
-
-func (w *Workspace) DeleteCategory(name string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.blocked != nil {
-		return w.blocked
-	}
-	i := slices.Index(w.cfg.Workspace.Categories, name)
-	if i < 0 {
-		return fmt.Errorf("category %q does not exist", name)
-	}
-	for _, a := range w.items {
-		if a.Category == name {
-			return fmt.Errorf("category %q contains assigned projects", name)
-		}
-	}
-	return w.saveCategories(slices.Delete(slices.Clone(w.cfg.Workspace.Categories), i, i+1))
-}
-
 type Change struct {
 	Before, After domain.Assignment
 	From, To      string
@@ -232,55 +218,32 @@ type Change struct {
 }
 
 type Plan struct {
-	OperationID                 int64
-	Kind, Category, NewCategory string
-	Changes                     []Change
+	OperationID     int64
+	Kind, Workspace string
+	Changes         []Change
 }
 
 type ValidateRepo func(path string, a domain.Assignment, moving bool) error
 
-func (w *Workspace) Assign(projects []domain.Project, category, namespace string, keep bool) (Plan, error) {
+func (w *Workspace) Assign(projects []domain.Project, space, namespace string, keep bool) (Plan, error) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	if w.blocked != nil {
 		return Plan{}, w.blocked
 	}
-	if !slices.Contains(w.cfg.Workspace.Categories, category) {
-		return Plan{}, fmt.Errorf("category %q not found", category)
+	if w.resolve(space) == "" {
+		return Plan{}, fmt.Errorf("workspace %q not found", space)
 	}
-	plan := Plan{Kind: "assign", Category: category}
+	plan := Plan{Kind: "assign", Workspace: space}
 	for _, p := range projects {
 		a := w.items[p.Key]
-		next, err := ProposedAssignment(p, a, category, namespace, keep)
+		next, err := ProposedAssignment(p, a, space, namespace, keep)
 		if err != nil {
 			return Plan{}, fmt.Errorf("%s: %w", p.Key, err)
 		}
+		next.WorkspacePath = w.resolve(space)
 		plan.Changes = append(plan.Changes, Change{Before: a, After: next})
 	}
-	return w.checkPlan(plan)
-}
-
-func (w *Workspace) RenameCategory(old, newName string) (Plan, error) {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	if w.blocked != nil {
-		return Plan{}, w.blocked
-	}
-	if !slices.Contains(w.cfg.Workspace.Categories, old) {
-		return Plan{}, fmt.Errorf("category %q not found", old)
-	}
-	if err := w.newCategory(newName); err != nil {
-		return Plan{}, err
-	}
-	plan := Plan{Kind: "rename-category", Category: old, NewCategory: newName}
-	for _, a := range w.items {
-		if a.Category == old {
-			next := a
-			next.Category = newName
-			plan.Changes = append(plan.Changes, Change{Before: a, After: next})
-		}
-	}
-	sort.Slice(plan.Changes, func(i, j int) bool { return plan.Changes[i].After.Key.String() < plan.Changes[j].After.Key.String() })
 	return w.checkPlan(plan)
 }
 
@@ -288,6 +251,9 @@ func (w *Workspace) checkPlan(plan Plan) (Plan, error) {
 	plan.Changes = slices.Clone(plan.Changes)
 	items := maps.Clone(w.items)
 	for i, change := range plan.Changes {
+		if root := w.resolve(change.After.Workspace); root == "" || root != change.After.WorkspacePath || !validRelative(change.After.RelativePath) {
+			return Plan{}, errors.New("workspace changed, retry the operation")
+		}
 		k := change.After.Key
 		if items[k] != change.Before {
 			return Plan{}, fmt.Errorf("assignment %s changed. Retry the operation", k)
@@ -327,7 +293,7 @@ func (w *Workspace) validateCollisions(items map[domain.Key]domain.Assignment) e
 	for k, item := range items {
 		paths[k] = w.Path(item)
 	}
-	for key, other := range PathConflicts(w.root, paths) {
+	for key, other := range PathConflicts("", paths) {
 		if config.Fold(paths[key]) == config.Fold(paths[other]) {
 			return fmt.Errorf("path collision between %s and %s: %s", key, other, paths[key])
 		}
@@ -341,19 +307,6 @@ func (w *Workspace) Commit(ctx context.Context, plan Plan, validate ValidateRepo
 	defer w.mu.Unlock()
 	if w.blocked != nil {
 		return w.blocked
-	}
-	if !slices.Contains(w.cfg.Workspace.Categories, plan.Category) {
-		return fmt.Errorf("category %q changed", plan.Category)
-	}
-	if plan.NewCategory != "" {
-		if err := w.newCategory(plan.NewCategory); err != nil {
-			return err
-		}
-		for key, a := range w.items {
-			if a.Category == plan.Category && !slices.ContainsFunc(plan.Changes, func(c Change) bool { return c.After.Key == key }) {
-				return fmt.Errorf("category %q changed. Retry the operation", plan.Category)
-			}
-		}
 	}
 	checked, err := w.checkPlan(plan)
 	if err != nil {
@@ -438,24 +391,6 @@ func (w *Workspace) applyPlan(plan Plan) (bool, error) {
 	if completed {
 		for _, c := range plan.Changes {
 			items[c.After.Key] = c.After
-		}
-	}
-	if plan.NewCategory != "" {
-		categories := slices.Clone(w.cfg.Workspace.Categories)
-		if completed {
-			categories = slices.DeleteFunc(categories, func(s string) bool { return s == plan.Category })
-		} else if !slices.Contains(categories, plan.Category) {
-			categories = append(categories, plan.Category)
-		}
-		if completed || slices.ContainsFunc(plan.Changes, func(c Change) bool {
-			return items[c.After.Key].Category == plan.NewCategory
-		}) {
-			if !slices.Contains(categories, plan.NewCategory) {
-				categories = append(categories, plan.NewCategory)
-			}
-		}
-		if err := w.saveCategories(categories); err != nil {
-			return false, err
 		}
 	}
 	if err := w.savePreferences(items, w.visibility); err != nil {

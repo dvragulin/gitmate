@@ -16,22 +16,22 @@ import (
 )
 
 type tabKey struct {
-	view, category string
-	tree           bool
+	view, space string
+	tree        bool
 }
 type navigation struct {
-	cursor, horizontal        int
-	view, category, id, query string
-	tree                      bool
-	offset                    int
+	cursor, horizontal     int
+	view, space, id, query string
+	tree                   bool
+	offset                 int
 }
 
 func (m model) navigation() navigation {
-	return navigation{cursor: m.cursor, horizontal: m.horizontal, view: m.view, category: m.category, id: m.current().id, query: m.query, tree: m.tree, offset: m.offset}
+	return navigation{cursor: m.cursor, horizontal: m.horizontal, view: m.view, space: m.space, id: m.current().id, query: m.query, tree: m.tree, offset: m.offset}
 }
 
 func (m *model) restoreNavigation(nav navigation) {
-	m.view, m.category, m.tree = nav.view, nav.category, nav.tree
+	m.view, m.space, m.tree = nav.view, nav.space, nav.tree
 	m.rebuild()
 	m.offset, m.horizontal = nav.offset, nav.horizontal
 	m.focusEntry(nav.id)
@@ -193,7 +193,7 @@ func (m *model) hideSelected() tea.Cmd {
 	}
 	lines := []string{m.trf("%d selected outside this view. Review all targets below.", m.selectedOutside)}
 	for _, k := range keys {
-		lines = append(lines, k.Instance+"  "+m.row(k).NamespacePath)
+		lines = append(lines, m.row(k).SourceName()+"  "+m.row(k).NamespacePath)
 	}
 	m.confirm(m.trf("%s %d projects?", m.tr(verb), len(keys)), lines, m.projectChange(keys, hide))
 	m.dialog.visibility = true
@@ -201,6 +201,7 @@ func (m *model) hideSelected() tea.Cmd {
 }
 
 func (m *model) changeProjects(keys []domain.Key, hide bool) tea.Cmd {
+	m.waitLabel = "Saving visibility"
 	m.busy = true
 	return m.projectChange(keys, hide)
 }
