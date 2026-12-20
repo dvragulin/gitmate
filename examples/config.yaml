@@ -4,13 +4,16 @@ workspaces:
     path: ~/GIT
     default: true
 
+sync:
+  starred: {enabled: true, interval: 6h, on_startup: false}
+
 ui:
   autoScan: true
   # Place themes/forest.yaml next to this config under themes/.
   skin: forest
   defaultTree: true
   highlightTreePath: true
-  tabs: [projects, local, remote, hidden, outdated, issues]
+  tabs: [projects, local, remote, starred, hidden, outdated, issues]
   theme:
     cursorBg: "#334e48"
     selectedFg: "#b9f4d0"

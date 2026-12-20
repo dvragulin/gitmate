@@ -68,7 +68,7 @@ func TestMouseMarksRangesAndTreeFolders(t *testing.T) {
 func TestTabPositionAndIssueScope(t *testing.T) {
 	m := demoCatalog(100)
 	m.settings.ui.Tabs = []string{"projects", "local", "remote", "dirty", "outdated"}
-	if !slices.Equal(m.catalogTabs(), []string{"projects", "local", "remote", "hidden", "outdated", "issues"}) {
+	if !slices.Equal(m.catalogTabs(), []string{"projects", "local", "remote", "starred", "hidden", "outdated", "issues"}) {
 		t.Fatal(m.catalogTabs())
 	}
 	m.move(54)

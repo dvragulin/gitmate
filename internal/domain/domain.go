@@ -15,6 +15,7 @@ func (k Key) String() string { return fmt.Sprintf("%s/%d", k.Instance, k.Project
 
 type Project struct {
 	Key
+	Starred, StarOnly                                                bool `json:"-"`
 	Name, Path, NamespacePath, Namespace, Description, DefaultBranch string
 	SSH, HTTP, Web, Visibility                                       string
 	Provider                                                         string
@@ -79,6 +80,7 @@ type Operation struct {
 }
 
 type InstanceState struct {
+	LastStarred                             time.Time
 	Name, URL, Status, Error, Provider      string
 	LastAttempt, LastSuccess, NextDiscovery time.Time
 	Stale                                   bool

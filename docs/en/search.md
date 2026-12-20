@@ -41,7 +41,10 @@ Open `:outdated` to list local branches that are behind their upstream. Apply `/
 
 | Command | View or action |
 | --- | --- |
-| `:projects` `:local` `:remote` | All visible projects, checkouts, or projects without a verified checkout |
+| `:projects` `:local` `:remote` | Regular projects without stars, local checkouts, or projects without a verified checkout |
+| [`:starred`](starred.md) | All visible starred projects. Clears the current query |
+| `:starred github` `:starred gitlab` | Stars from a specific provider |
+| `:starred local` `:starred remote` | Stars with or without a verified local copy |
 | `:dirty` `:outdated` `:issues` | Changes, branches behind upstream, or problems such as failures, missing copies and diverged branches |
 | `:unassigned` `:hidden` `:selected` | Unassigned, manually hidden, or selected projects |
 | `:gitlab` `:github` `:workspace` | Provider trees and assigned local paths |

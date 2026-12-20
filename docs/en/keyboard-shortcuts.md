@@ -52,7 +52,7 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 
 | Key | Action |
 | --- | --- |
-| `r` | Refresh the server catalog from panel 1 |
+| `r` | Refresh the server catalog and Starred from panel 1 |
 | `m` | Assign a destination or [move selected checkouts](workspace.md#moving-checkouts) |
 | `c` | [Clone selected projects](workspace.md#moving-checkouts) and review paths |
 | `F` / `p` | Fetch origin refs, review and confirm a fast-forward Pull |

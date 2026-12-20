@@ -32,7 +32,7 @@ func Demo(version, language string) Session {
 		name := path.Base(full)
 		r := domain.Row{Project: domain.Project{
 			Key: key, Name: name, Path: name, Namespace: path.Dir(full), NamespacePath: full,
-			Provider: provider, DefaultBranch: "main", Available: true, Visibility: "private",
+			Starred: name == "metrics" || name == "playground" || name == "templates", Provider: provider, DefaultBranch: "main", Available: true, Visibility: "private",
 			Description: "Example repository for the " + name + " project.",
 			Web:         "https://example.org/" + full, LastActivity: now.Add(-time.Duration(i+1) * time.Hour),
 		}}

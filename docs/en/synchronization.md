@@ -9,6 +9,7 @@ To find a repository added on disk, open `:workspaces`, highlight its workspace 
 | Task | Default schedule | What changes |
 | --- | --- | --- |
 | Discovery | 15 minutes after each source’s last successful refresh | Refreshes the server catalog from the GitLab and GitHub APIs |
+| Starred | Every 6 hours while GitMate is running | Loads your stars separately for each source |
 | Local scan | At startup | Checks paths already assigned to projects |
 | Workspace scan | At startup, when adding a workspace or changing its root, and when enabling `ui.autoScan` | Finds new checkouts under configured roots |
 | Status | Every 30 seconds | Checks the current branch, working tree and distance from the known upstream |
@@ -19,6 +20,10 @@ GitMate saves the last successful Discovery time for each source, including manu
 Automatic Fetch runs for managed checkouts linked to configured sources with a supported `origin`. Repositories marked **Local only** or **Unlinked** are skipped. Hiding a project changes its visibility and leaves the schedule in place.
 
 When a source reports **connection error**, GitMate pauses scheduled and manual Fetch, including the Fetch step of Sync. Other sources continue normally. Press `r` in the catalog to retry Discovery for all sources. After a successful refresh, due repositories resume on their existing schedule.
+
+## Starred
+
+Press `r` in **[1]** to refresh the regular catalog and starred projects. Automatic star refreshes follow `sync.starred` independently of Discovery. If a refresh fails, GitMate keeps the last complete list for that source. See [Starred repositories](starred.md) for permissions, filters and scheduling.
 
 ## Reading the counters
 

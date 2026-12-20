@@ -20,6 +20,20 @@ import (
 const pageSize = 100
 
 func Catalog(ctx context.Context, instance config.Instance, progress func(resource string, page, loaded int)) ([]domain.Project, []domain.Group, error) {
+	return gitlabCatalog(ctx, instance, false, progress)
+}
+
+// Starred uses the signed-in user's stars independently of project membership.
+func Starred(ctx context.Context, source config.Source, progress func(string, int, int)) ([]domain.Project, error) {
+	load := gitlabCatalog
+	if source.Provider == config.GitHubProvider {
+		load = githubCatalog
+	}
+	projects, _, err := load(ctx, source.Instance, true, progress)
+	return projects, err
+}
+
+func gitlabCatalog(ctx context.Context, instance config.Instance, starred bool, progress func(string, int, int)) ([]domain.Project, []domain.Group, error) {
 	token := os.Getenv(instance.TokenEnv)
 	if strings.TrimSpace(token) == "" {
 		return nil, nil, fmt.Errorf("environment variable %s is not set", instance.TokenEnv)
@@ -41,12 +55,15 @@ func Catalog(ctx context.Context, instance config.Instance, progress func(resour
 	if err != nil {
 		return nil, nil, errors.New("could not initialize the GitLab API client")
 	}
-	projects, firstStatus, err := listProjects(ctx, client, instance.Name, true, progress)
+	projects, firstStatus, err := listProjects(ctx, client, instance.Name, true, starred, progress)
 	if firstStatus == http.StatusBadRequest || firstStatus == http.StatusUnprocessableEntity {
-		projects, _, err = listProjects(ctx, client, instance.Name, false, progress)
+		projects, _, err = listProjects(ctx, client, instance.Name, false, starred, progress)
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if starred {
+		return projects, nil, nil
 	}
 	groups, err := groups(ctx, client, instance.Name, progress)
 	return projects, groups, err
@@ -96,9 +113,12 @@ func paginationLink(header http.Header) string {
 	return ""
 }
 
-func listProjects(ctx context.Context, client *gitlab.Client, name string, keyset bool, progress func(string, int, int)) ([]domain.Project, int, error) {
+func listProjects(ctx context.Context, client *gitlab.Client, name string, keyset, starred bool, progress func(string, int, int)) ([]domain.Project, int, error) {
 	opt := &gitlab.ListProjectsOptions{ListOptions: gitlab.ListOptions{PerPage: pageSize},
 		OrderBy: gitlab.Ptr("id"), Sort: gitlab.Ptr("asc")}
+	if starred {
+		opt.Starred = gitlab.Ptr(true)
+	}
 	if keyset {
 		opt.Pagination = "keyset"
 	} else {
@@ -117,6 +137,9 @@ func listProjects(ctx context.Context, client *gitlab.Client, name string, keyse
 				firstStatus = resp.StatusCode
 			}
 			return nil, firstStatus, pageError(ctx, "projects", resp)
+		}
+		if items == nil {
+			return nil, 0, errors.New("projects: invalid GitLab project list")
 		}
 		maxID := 0
 		for _, item := range items {
@@ -138,7 +161,7 @@ func listProjects(ctx context.Context, client *gitlab.Client, name string, keyse
 			result = append(result, p)
 		}
 		if keyset && resp.NextLink == "" && (resp.NextPage > 0 || resp.CurrentPage > 0) {
-			return listProjects(ctx, client, name, false, progress)
+			return listProjects(ctx, client, name, false, starred, progress)
 		}
 		if keyset && (resp.NextLink != "" || len(items) == pageSize) {
 			cursor := maxID
@@ -149,7 +172,7 @@ func listProjects(ctx context.Context, client *gitlab.Client, name string, keyse
 				}
 				query := link.Query()
 				if query.Get("id_after") == "" && query.Get("page") != "" {
-					return listProjects(ctx, client, name, false, progress)
+					return listProjects(ctx, client, name, false, starred, progress)
 				}
 				cursor, err = strconv.Atoi(query.Get("id_after"))
 				if err != nil || cursor != maxID {

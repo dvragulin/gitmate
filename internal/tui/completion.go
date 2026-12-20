@@ -88,6 +88,16 @@ func (m model) suggestions() []suggestion {
 			}
 		}
 		return options
+	case name == "starred" && len(args) == 1:
+		var options []suggestion
+		for _, scope := range starScopes {
+			if hasFoldPrefix(scope.name, token.prefix) {
+				choice := token.choice(scope.name, scope.description, scope.name)
+				choice.command = choice.value
+				options = append(options, choice)
+			}
+		}
+		return append(options, m.filterSuggestions(token)...)
 	case hasProjects(name):
 		return m.filterSuggestions(token)
 	case m.settings.aliases[name] != "":

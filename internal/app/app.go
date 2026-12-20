@@ -161,6 +161,17 @@ func (a *App) Start() {
 			go a.scheduleDiscovery(source)
 		}
 	}
+	if c := a.cfg.Sync.Starred; c.Enabled {
+		syncStars := func() {
+			if err := a.refreshStars(false); err != nil && a.ctx.Err() == nil {
+				a.log.Warn("cannot schedule starred sync", "error", a.redact(err.Error()))
+			}
+		}
+		if c.OnStartup {
+			syncStars()
+		}
+		a.repeat(c.Interval, syncStars)
+	}
 	if c := a.cfg.Sync.Status; c.Enabled {
 		a.repeat(c.Interval, func() { a.checkRoots(); a.refreshAll() })
 	} else if c := a.cfg.Sync.Fetch; c.Enabled {
@@ -228,7 +239,44 @@ func (a *App) scheduleDiscovery(source config.Source) {
 }
 
 func (a *App) Discover(manual bool) error {
-	return a.discover(a.cfg.Sources(), manual)
+	err := a.discover(a.cfg.Sources(), manual)
+	if manual {
+		return errors.Join(err, a.refreshStars(true))
+	}
+	return err
+}
+
+// Separate tasks keep a missing Starring permission from taking the source
+// offline or invalidating the last complete set of stars.
+func (a *App) refreshStars(manual bool) error {
+	var failures []error
+	for _, source := range a.cfg.Sources() {
+		err := a.scheduler.Submit(scheduler.Task{
+			Pool: scheduler.API, Name: "starred", Dedup: "starred:" + source.Name,
+			Project: domain.Key{Instance: source.Name}, Manual: manual, Record: true,
+			Progress: "Waiting for an API worker",
+			Run: func(ctx context.Context, id int64) error {
+				var last time.Time
+				projects, err := discovery.Starred(ctx, source, func(resource string, page, loaded int) {
+					if page == 1 || time.Since(last) >= time.Second {
+						_ = a.store.SetOpProgress(ctx, id, fmt.Sprintf("Page %d · %s · %d loaded", page, resource, loaded))
+						last = time.Now()
+					}
+				})
+				if err != nil {
+					return err
+				}
+				for i := range projects {
+					projects[i].Provider = source.Provider
+				}
+				return a.store.ApplyStarred(ctx, source.Name, projects)
+			},
+		})
+		if err != nil && !errors.Is(err, scheduler.ErrDuplicate) {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func (a *App) discover(sources []config.Source, manual bool) error {

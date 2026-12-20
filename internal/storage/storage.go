@@ -20,6 +20,9 @@ import (
 //go:embed 001_initial.sql
 var initialSchema string
 
+//go:embed 002_starred.sql
+var starredSchema string
+
 // Single writer process (guarded by the application lock). Cache immutable
 // slices separately so progress writes never invalidate project metadata.
 type Store struct {
@@ -68,10 +71,15 @@ func (s *Store) migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, initialSchema); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "PRAGMA user_version=1"); err != nil {
+		fallthrough
+	case 1:
+		if _, err := tx.ExecContext(ctx, starredSchema); err != nil {
 			return err
 		}
-	case 1:
+		if _, err := tx.ExecContext(ctx, "PRAGMA user_version=2"); err != nil {
+			return err
+		}
+	case 2:
 	default:
 		return fmt.Errorf("unsupported SQLite catalog version %d", version)
 	}
@@ -132,26 +140,66 @@ func (s *Store) DiscoveryState(ctx context.Context, instance, status, message st
 	return err
 }
 
+// ApplyStarred replaces a single source's membership only after every page
+// has loaded. A failed request never invalidates the ordinary catalog.
+func (s *Store) ApplyStarred(ctx context.Context, instance string, projects []domain.Project) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "UPDATE projects SET starred=0 WHERE instance=? AND starred=1", instance); err != nil {
+		return err
+	}
+	if err = saveProjects(ctx, tx, instance, projects, true); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE sync_state SET last_starred=? WHERE instance=?", millis(time.Now()), instance); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.metadata.Add(1)
+	return nil
+}
+
+func saveProjects(ctx context.Context, tx *sql.Tx, instance string, projects []domain.Project, starred bool) error {
+	// Discovery owns availability. A starred-only repository becomes a
+	// regular one if it is later returned by Discovery, never the reverse.
+	const upsert = `INSERT INTO projects(instance,project_id,name,namespace_path,archived,available,data,starred,star_only)
+        VALUES(?,?,?,?,?,1,?,?,?) ON CONFLICT(instance,project_id) DO UPDATE SET
+        name=excluded.name, namespace_path=excluded.namespace_path, archived=excluded.archived, data=excluded.data, `
+	query := upsert + "available=1, star_only=0"
+	if starred {
+		query = upsert + "starred=1"
+	}
+	for _, p := range projects {
+		if p.Instance != instance || p.ProjectID <= 0 {
+			return errors.New("invalid project identity")
+		}
+		data, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, query, instance, p.ProjectID, p.Name, p.NamespacePath, p.Archived, data, starred, starred); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) ApplyDiscovery(ctx context.Context, instance string, projects []domain.Project, groups []domain.Group) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "UPDATE projects SET available=0 WHERE instance=? AND available=1", instance); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE projects SET available=0 WHERE instance=? AND available=1 AND star_only=0", instance); err != nil {
 		return err
 	}
-	for _, p := range projects {
-		data, err := json.Marshal(p)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO projects(instance,project_id,name,namespace_path,archived,available,data)
-			VALUES(?,?,?,?,?,1,?) ON CONFLICT(instance,project_id) DO UPDATE SET
-			name=excluded.name, namespace_path=excluded.namespace_path, archived=excluded.archived, available=1, data=excluded.data`,
-			instance, p.ProjectID, p.Name, p.NamespacePath, p.Archived, data); err != nil {
-			return err
-		}
+	if err := saveProjects(ctx, tx, instance, projects, false); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM groups WHERE instance=?", instance); err != nil {
 		return err
@@ -181,8 +229,8 @@ func (s *Store) ApplyDiscovery(ctx context.Context, instance string, projects []
 func (s *Store) Project(ctx context.Context, key domain.Key) (domain.Project, error) {
 	p := domain.Project{Key: key}
 	var data []byte
-	err := s.db.QueryRowContext(ctx, "SELECT available,data FROM projects WHERE instance=? AND project_id=?",
-		key.Instance, key.ProjectID).Scan(&p.Available, &data)
+	err := s.db.QueryRowContext(ctx, "SELECT available OR starred,starred,star_only,data FROM projects WHERE instance=? AND project_id=?",
+		key.Instance, key.ProjectID).Scan(&p.Available, &p.Starred, &p.StarOnly, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, nil
 	}
@@ -355,11 +403,11 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 	defer tx.Rollback()
 	if !c.valid || c.Metadata != meta {
 		c.Metadata = meta
-		c.Projects, err = collect(ctx, tx, "SELECT available,data FROM projects ORDER BY namespace_path COLLATE NOCASE,instance,project_id",
+		c.Projects, err = collect(ctx, tx, "SELECT available OR starred,starred,star_only,data FROM projects ORDER BY namespace_path COLLATE NOCASE,instance,project_id",
 			func(row *sql.Rows) (domain.Project, error) {
 				var p domain.Project
 				var data []byte
-				if err := row.Scan(&p.Available, &data); err != nil {
+				if err := row.Scan(&p.Available, &p.Starred, &p.StarOnly, &data); err != nil {
 					return p, err
 				}
 				err := decodeProject(data, &p)
@@ -398,12 +446,13 @@ func (s *Store) Catalog(ctx context.Context) (Catalog, error) {
 			return c, err
 		}
 	}
-	c.Instances, err = collect(ctx, tx, `SELECT i.name,i.url,s.status,s.error,s.last_attempt,s.last_success
+	c.Instances, err = collect(ctx, tx, `SELECT i.name,i.url,s.status,s.error,s.last_attempt,s.last_success,s.last_starred
 		FROM instances i JOIN sync_state s ON i.name=s.instance ORDER BY i.name`,
 		func(row *sql.Rows) (domain.InstanceState, error) {
 			var i domain.InstanceState
-			var attempt, success int64
-			err := row.Scan(&i.Name, &i.URL, &i.Status, &i.Error, &attempt, &success)
+			var attempt, success, stars int64
+			err := row.Scan(&i.Name, &i.URL, &i.Status, &i.Error, &attempt, &success, &stars)
+			i.LastStarred = instant(stars)
 			i.LastAttempt, i.LastSuccess = instant(attempt), instant(success)
 			return i, err
 		})

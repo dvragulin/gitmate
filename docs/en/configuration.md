@@ -28,11 +28,12 @@ workers:
 
 sync:
   discovery: {enabled: true, interval: 15m, on_startup: false}
+  starred: {enabled: true, interval: 6h, on_startup: false}
   fetch: {enabled: true, interval: 1h, on_startup: true}
   status: {enabled: true, interval: 30s}
 ```
 
-Worker counts limit parallel jobs in each pool. Use positive durations with units. Set `sync.fetch.on_startup` to `false` to delay the first automatic Fetch by one interval. To disable automatic network updates, set `enabled: false` under both `discovery` and `fetch`. Local checks still run. See [Synchronization](synchronization.md).
+Worker counts limit parallel jobs in each pool. Use positive durations with units. Set `sync.fetch.on_startup` to `false` to delay the first automatic Fetch by one interval. To disable automatic network updates, set `enabled: false` under `discovery`, `starred` and `fetch`. Local checks still run. See [Synchronization](synchronization.md).
 
 ## External programs
 

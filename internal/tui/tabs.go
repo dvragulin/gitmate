@@ -27,14 +27,15 @@ func (m model) tabLayout(width int) tabLine {
 	}
 	prefix := m.panelFrame(1).Render(" [1] ")
 	type format struct {
-		divider                  string
-		counts, modes, essential bool
+		divider                           string
+		counts, modes, essential, compact bool
 	}
 	for _, f := range []format{
 		{divider: "   ", counts: true, modes: true},
 		{divider: " ", counts: true, modes: true},
 		{divider: " ", modes: true},
 		{divider: " "},
+		{divider: " ", compact: true},
 		{divider: " ", essential: true},
 	} {
 		line := tabLine{text: prefix}
@@ -66,6 +67,13 @@ func (m model) tabLayout(width int) tabLine {
 				style = p.highlight.Bold(true)
 			}
 			label := style.Render(name)
+			if tab == "starred" {
+				if f.compact && tab != m.view {
+					label = p.star.Render("★")
+				} else {
+					label = p.star.Render("★ ") + label
+				}
+			}
 			if f.counts && len(tabs) > 1 {
 				count := m.tabCounts[tab]
 				tint := p.menu

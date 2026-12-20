@@ -4,7 +4,7 @@
 
 ## Empty catalog or missing project
 
-1. Open `:projects`. Clear the selection and any search with `Esc`. Check `:hidden` and the archive toggle `H`.
+1. Open `:projects`. Clear the selection and any search with `Esc`. If you starred the project, open [`:starred`](starred.md#missing-projects). Check `:hidden` and the archive toggle `H`.
 2. Press `r` in **[1]**. By default, a new source waits one interval before its first automatic refresh. Check `:instances` for the status of each configured source.
 3. Quit GitMate and run `gitmate check-config`. Check that the token variable is exported in the shell that launches GitMate. For GitHub, check repository access and organization membership. See [Source configuration](configuration.md).
 

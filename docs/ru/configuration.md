@@ -28,11 +28,12 @@ workers:
 
 sync:
   discovery: {enabled: true, interval: 15m, on_startup: false}
+  starred: {enabled: true, interval: 6h, on_startup: false}
   fetch: {enabled: true, interval: 1h, on_startup: true}
   status: {enabled: true, interval: 30s}
 ```
 
-Значения `workers` ограничивают число параллельных задач в каждой очереди. Задавайте положительные интервалы с единицами времени. Установите `sync.fetch.on_startup` в `false`, чтобы отложить первый автоматический Fetch на один интервал. Чтобы запускать обновления по сети только вручную, укажите `enabled: false` в разделах `discovery` и `fetch`. Локальные проверки продолжатся. Подробнее в разделе [Синхронизация](synchronization.md).
+Значения `workers` ограничивают число параллельных задач в каждой очереди. Задавайте положительные интервалы с единицами времени. Установите `sync.fetch.on_startup` в `false`, чтобы отложить первый автоматический Fetch на один интервал. Чтобы запускать обновления по сети только вручную, укажите `enabled: false` в разделах `discovery`, `starred` и `fetch`. Локальные проверки продолжатся. Подробнее в разделе [Синхронизация](synchronization.md).
 
 ## Внешние программы
 

@@ -201,7 +201,7 @@ func (m model) catalogCount(width int) string {
 	count := ""
 	if hasProjects(m.view) && (m.mode == "" || m.mode == "filter") && (m.dialog == nil || m.dialog.centered()) {
 		label := m.trf(" %d / %d projects ", m.projectCount, m.projectTotal)
-		if width < 49 {
+		if width < 49 || width < 105 && len(m.selected) > 0 {
 			label = fmt.Sprintf(" %d/%d ", m.projectCount, m.projectTotal)
 		}
 		if n := len(m.selected); n > 0 {
@@ -512,9 +512,13 @@ func (m model) renderTable(width, height int) []string {
 		}
 		mark := focus + selection + " "
 		success := e.row != nil && time.Now().Before(m.successUntil[e.row.Key])
+		star := e.row != nil && e.row.Starred && m.view != "starred"
 		marker := func(style lipgloss.Style) string {
 			if success {
 				return style.Render(focus+selection) + style.Foreground(lipgloss.Color("#62C982")).Render("✓")
+			}
+			if star {
+				return style.Render(focus+selection) + style.Foreground(p.star.GetForeground()).Render("★")
 			}
 			return style.Render(mark)
 		}
@@ -538,7 +542,7 @@ func (m model) renderTable(width, height int) []string {
 					style = p.selected.Background(style.GetBackground()).Foreground(style.GetForeground()).Bold(true)
 				}
 			}
-			if col := indexColumn(cols, "PROJECT"); catalog && (success || col >= 0 && (e.guide != "" || len(m.filter) > 0)) {
+			if col := indexColumn(cols, "PROJECT"); catalog && (star || success || col >= 0 && (e.guide != "" || len(m.filter) > 0)) {
 				var line strings.Builder
 				line.WriteString(marker(style))
 				for j, cell := range cells {
@@ -761,6 +765,14 @@ func (m model) emptyMessage() string {
 	}
 	if m.view == "hidden" {
 		return "No manually hidden projects"
+	}
+	if m.view == "starred" && len(m.snapshot.Instances) > 0 {
+		for _, op := range m.snapshot.Operations {
+			if op.Kind == "starred" && activeJob(op) {
+				return "Loading starred projects…"
+			}
+		}
+		return "No starred projects · r to refresh"
 	}
 	if hasProjects(m.view) {
 		for _, op := range m.snapshot.Operations {

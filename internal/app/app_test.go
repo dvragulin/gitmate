@@ -70,6 +70,10 @@ func TestWorkspaceLifecycle(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/api/v4/projects":
+				if r.URL.Query().Get("starred") == "true" {
+					fmt.Fprint(w, "[]")
+					return
+				}
 				projectRequests.Add(1)
 				if r.URL.Query().Get("id_after") == "1" && !secondary {
 					if failPage.Load() {
@@ -433,6 +437,8 @@ func TestGitLabAndGitHubShareCatalogWithoutSharingProjectIDs(t *testing.T) {
 			}
 			fmt.Fprint(w, `[{"id":42,"name":"lab-project","path":"lab-project","path_with_namespace":"team/lab-project"}]`)
 		case "/lab/api/v4/groups":
+			fmt.Fprint(w, "[]")
+		case "/hub/user/starred":
 			fmt.Fprint(w, "[]")
 		case "/hub/user/repos":
 			if r.Header.Get("Authorization") != "Bearer github-test-token" ||

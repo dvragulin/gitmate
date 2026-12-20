@@ -35,7 +35,7 @@ type rowCache struct {
 
 	metadata, repositories, jobs, visibility uint64
 	assignments                              map[domain.Key]domain.Assignment
-	stale, offline                           map[string]bool
+	stale, offline, staleStars               map[string]bool
 	pending                                  int
 	groups                                   []domain.Group
 	rows                                     []domain.Row
@@ -93,12 +93,14 @@ func (a *App) Snapshot() (Snapshot, error) {
 	}
 	now := time.Now()
 	stale := map[string]bool{}
+	staleStars := map[string]bool{}
 	offline := map[string]bool{}
 	period := a.cfg.Sync.Discovery
 	for _, inst := range catalog.Instances {
 		if inst.Provider = configured[inst.Name]; inst.Provider != "" {
 			inst.Stale = inst.LastSuccess.IsZero() || now.Sub(inst.LastSuccess) >= period.Interval || (inst.Status != "ONLINE" && inst.Status != "SYNCING" && inst.Status != "CACHED")
 			stale[inst.Name] = inst.Stale
+			staleStars[inst.Name] = inst.LastStarred.IsZero() || now.Sub(inst.LastStarred) >= a.cfg.Sync.Starred.Interval
 			offline[inst.Name] = inst.Status == "OFFLINE"
 			if period.Enabled {
 				anchor := inst.LastSuccess
@@ -126,7 +128,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 		}
 	}
 	if cache.version != 0 && cache.metadata == catalog.Metadata && cache.repositories == catalog.Repositories && cache.jobs == catalog.Jobs &&
-		slices.Equal(cache.roots, workspaces) && maps.Equal(cache.offlineRoots, offlineRoots) && cache.visibility == visibility.Revision && cache.pending == len(checking) && maps.Equal(cache.assignments, assignments) && maps.Equal(cache.stale, stale) && maps.Equal(cache.offline, offline) {
+		slices.Equal(cache.roots, workspaces) && maps.Equal(cache.offlineRoots, offlineRoots) && cache.visibility == visibility.Revision && cache.pending == len(checking) && maps.Equal(cache.assignments, assignments) && maps.Equal(cache.staleStars, staleStars) && maps.Equal(cache.stale, stale) && maps.Equal(cache.offline, offline) {
 		s.Rows, s.RowsVersion, s.ProjectOps = cache.rows, cache.version, cache.operations
 		s.Visibility = cache.links.Resolve(visibility)
 		return s, nil
@@ -136,7 +138,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 	if cache.version == 0 || cache.metadata != catalog.Metadata {
 		origins = nil
 	}
-	*cache = rowCache{roots: workspaces, offlineRoots: offlineRoots, groups: s.Groups, metadata: catalog.Metadata, repositories: catalog.Repositories, jobs: catalog.Jobs, visibility: visibility.Revision, assignments: maps.Clone(assignments), pending: len(checking), stale: stale, offline: offline, version: s.RowsVersion}
+	*cache = rowCache{roots: workspaces, offlineRoots: offlineRoots, groups: s.Groups, metadata: catalog.Metadata, repositories: catalog.Repositories, jobs: catalog.Jobs, visibility: visibility.Revision, assignments: maps.Clone(assignments), pending: len(checking), stale: stale, staleStars: staleStars, offline: offline, version: s.RowsVersion}
 	repos := make(map[domain.Key]domain.Repository, len(catalog.Repos))
 	for _, r := range catalog.Repos {
 		repos[r.Key] = r
@@ -192,6 +194,9 @@ func (a *App) Snapshot() (Snapshot, error) {
 			p.Provider = configured[source]
 		}
 		row := domain.Row{Project: p, RemoteKey: remote, Multiple: multiple, Stale: stale[source], SourceOffline: offline[source], Checking: checking[p.Key]}
+		if p.Starred {
+			row.Stale = staleStars[source]
+		}
 		if op, ok := operations[p.Key]; ok {
 			row.Operation = &op
 		}
@@ -213,6 +218,11 @@ func (a *App) Snapshot() (Snapshot, error) {
 	for _, p := range catalog.Projects {
 		if configured[p.Instance] != "" || assignments[p.Key].Workspace != "" || pendingHidden[p.Key] {
 			keys := copies[p.Key]
+			// Retain metadata for local checkouts when an external star is
+			// removed. Without a local copy it no longer belongs in any list.
+			if p.StarOnly && !p.Starred && len(keys) == 0 && assignments[p.Key].Workspace == "" && !pendingHidden[p.Key] {
+				continue
+			}
 			if len(keys) == 0 {
 				add(p, p.Key, false)
 				continue

@@ -38,6 +38,10 @@ type githubRepo struct {
 }
 
 func GitHubCatalog(ctx context.Context, inst config.Instance, progress func(string, int, int)) ([]domain.Project, []domain.Group, error) {
+	return githubCatalog(ctx, inst, false, progress)
+}
+
+func githubCatalog(ctx context.Context, inst config.Instance, starred bool, progress func(string, int, int)) ([]domain.Project, []domain.Group, error) {
 	token := strings.TrimSpace(os.Getenv(inst.TokenEnv))
 	if token == "" {
 		return nil, nil, fmt.Errorf("environment variable %s is not set", inst.TokenEnv)
@@ -51,6 +55,10 @@ func GitHubCatalog(ctx context.Context, inst config.Instance, progress func(stri
 	}
 	endpoint := base.JoinPath("user", "repos")
 	query := url.Values{"affiliation": {"owner,organization_member"}, "per_page": {"100"}, "sort": {"full_name"}}
+	if starred {
+		endpoint = base.JoinPath("user", "starred")
+		query = url.Values{"per_page": {"100"}}
+	}
 	client := retryablehttp.NewClient()
 	client.Logger = nil
 	client.RetryMax = 2

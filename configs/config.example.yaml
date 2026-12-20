@@ -35,6 +35,10 @@ sync:
     enabled: true
     interval: 15m
     on_startup: false
+  starred:
+    enabled: true
+    interval: 6h
+    on_startup: false
   fetch:
     enabled: true
     interval: 1h
@@ -72,7 +76,7 @@ ui:
   autoScan: true
   language: en  # en or ru
   skin: auto  # auto, default, catppuccin-mocha, dracula, gruvbox-dark, nord, tokyo-night or a local theme
-  tabs: [projects, local, remote, hidden, outdated, issues]
+  tabs: [projects, local, remote, starred, hidden, outdated, issues]
   icons: nerd  # nerd, unicode or "off"
   highlightTreePath: true
   treeGuides: true

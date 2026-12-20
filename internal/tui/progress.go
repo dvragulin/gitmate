@@ -312,10 +312,10 @@ func (m model) progressLines(width, budget int) []string {
 				target = r.Workspace() + "/" + r.Assignment.RelativePath
 			}
 		}
-		if op.Kind == "discovery" {
+		if op.Kind == "discovery" || op.Kind == "starred" && activeJob(op) {
 			target = op.Instance
 			if op.Progress != "" && projectWidth > len(target)+6 {
-				target += " · " + op.Progress
+				target += " · " + m.progressText(op.Progress)
 			}
 		}
 		if target == "" {

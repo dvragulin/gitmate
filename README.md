@@ -68,6 +68,8 @@ On the main screen, `?` opens the keyboard reference, `:` opens the command list
 
 [Clone and Move](docs/en/workspace.md#moving-checkouts) show the workspace, path options and destination tree in one window. Use `e` to enter a custom path. For a batch, review conflicts and skipped projects before starting.
 
+Open [★ Starred](docs/en/starred.md) with `:starred` to browse repositories you starred on GitHub and GitLab, including projects outside your organizations. They are excluded from **Projects**. Local copies remain in **Local**.
+
 ## Documentation
 
 | Guide | Contents |
@@ -76,6 +78,7 @@ On the main screen, `?` opens the keyboard reference, `:` opens the command list
 | [Keyboard shortcuts](docs/en/keyboard-shortcuts.md) | Panel navigation, selection and the Actions menu |
 | [Workspaces](docs/en/workspace.md) | Local scans, multiple checkouts, moves, hiding and deletion |
 | [Search and commands](docs/en/search.md) | Query syntax, filters and command reference |
+| [Starred](docs/en/starred.md) | GitHub and GitLab stars, token permissions, filters and refresh settings |
 | [Synchronization](docs/en/synchronization.md) | Discovery, Fetch, Pull, branch tracking and status indicators |
 | [Configuration](docs/en/configuration.md) | Sources, schedules, external tools and local files |
 | [Appearance](docs/en/appearance.md) | Themes, colors, columns and keyboard shortcuts |

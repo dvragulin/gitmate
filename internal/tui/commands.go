@@ -15,7 +15,7 @@ type commandGroup struct {
 
 var commands = []commandGroup{
 	{"Catalog", []commandItem{
-		{"projects", "All projects"}, {"local", "Local checkouts"}, {"remote", "Remote only"},
+		{"projects", "Projects without stars"}, {"local", "Local checkouts"}, {"remote", "Remote only"}, {"starred", "Projects you starred on GitHub or GitLab"},
 		{"issues", "Repository issues"}, {"dirty", "Local changes"}, {"outdated", "Behind upstream"}, {"unassigned", "Unassigned"},
 		{"hidden", "Manually hidden projects"}, {"selected", "Selected projects"},
 	}},
@@ -26,6 +26,21 @@ var commands = []commandGroup{
 		{"workspaces", "Workspaces"}, {"instances", "Repository sources"},
 		{"notifications", "Notification history"}, {"settings", "Interface settings"}, {"columns", "Project columns"}, {"queue", "Operation queue"}, {"logs", "Logs"}, {"help", "Keyboard shortcuts"},
 	}},
+}
+
+var starScopes = []commandItem{
+	{"github", "provider:github"}, {"gitlab", "provider:gitlab"},
+	{"local", "local:true"}, {"remote", "local:false"},
+}
+
+func starredFilter(arg string) string {
+	first, rest, _ := strings.Cut(arg, " ")
+	for _, scope := range starScopes {
+		if strings.EqualFold(first, scope.name) {
+			return strings.TrimSpace(scope.description + " " + rest)
+		}
+	}
+	return arg
 }
 
 func commandView(name string) bool {
@@ -59,7 +74,10 @@ func (m *model) command(raw string) tea.Cmd {
 	case name == "workspace" && slices.Contains(m.workspaceNames(), arg):
 		m.setView("workspace", arg)
 	case commandView(name):
-		if name == "selected" && arg == "" {
+		if name == "starred" {
+			arg = starredFilter(arg)
+		}
+		if (name == "selected" || name == "starred") && arg == "" {
 			m.query, m.filter, m.filteredCollapsed = "", nil, nil
 		}
 		if arg != "" {

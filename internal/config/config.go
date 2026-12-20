@@ -92,6 +92,7 @@ type Period struct {
 }
 
 type Sync struct {
+	Starred   Period `yaml:"starred"`
 	Discovery Period `yaml:"discovery"`
 	Fetch     Period `yaml:"fetch"`
 	Status    struct {
@@ -185,6 +186,7 @@ func Defaults() Config {
 	cfg.Version = 1
 	cfg.Workspaces = []Workspace{{Name: "default", Path: "~/GIT", Default: true}}
 	cfg.Workers = Workers{API: 8, Clone: 3, Fetch: 4}
+	cfg.Sync.Starred = Period{Enabled: true, Interval: 6 * time.Hour}
 	cfg.Sync.Discovery = Period{Enabled: true, Interval: 15 * time.Minute, OnStartup: false}
 	cfg.Sync.Fetch = Period{Enabled: true, Interval: time.Hour, OnStartup: true}
 	cfg.Sync.Status.Enabled, cfg.Sync.Status.Interval = true, 30*time.Second
@@ -202,7 +204,7 @@ func Defaults() Config {
 	cfg.Logging = Logging{"info", 10, 3}
 	cfg.UI = UI{
 		Language: "en", Icons: "nerd", Skin: "auto",
-		Tabs:        []string{"projects", "local", "remote", "hidden", "outdated", "issues"},
+		Tabs:        []string{"projects", "local", "remote", "starred", "hidden", "outdated", "issues"},
 		DefaultTree: true, HighlightTreePath: true, TreeGuides: true, CompactFolders: true,
 		ShowDashboard: true, ShowScrollbar: true, GroupDiskUsage: true, AutoScan: true,
 		ScrollOffset: 3, SidebarWidth: 32, LiveSearch: true, EnableMouse: true,
@@ -365,6 +367,7 @@ func (c Config) Validate() error {
 		name  string
 		value time.Duration
 	}{
+		{"sync.starred.interval", c.Sync.Starred.Interval},
 		{"sync.discovery.interval", c.Sync.Discovery.Interval}, {"sync.fetch.interval", c.Sync.Fetch.Interval},
 		{"sync.status.interval", c.Sync.Status.Interval},
 		{"ui.refreshRate", c.UI.RefreshRate},
@@ -386,7 +389,7 @@ func (c Config) Validate() error {
 		return errors.New("ui.tabs needs at least one view")
 	}
 	for i, name := range c.UI.Tabs {
-		if !slices.Contains([]string{"projects", "local", "remote", "dirty", "outdated", "issues", "unassigned", "selected", "hidden"}, name) || slices.Contains(c.UI.Tabs[:i], name) {
+		if !slices.Contains([]string{"projects", "local", "remote", "starred", "dirty", "outdated", "issues", "unassigned", "selected", "hidden"}, name) || slices.Contains(c.UI.Tabs[:i], name) {
 			return fmt.Errorf("invalid or duplicate catalog tab %q", name)
 		}
 	}

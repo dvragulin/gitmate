@@ -19,7 +19,7 @@ ui:
   language: en
   skin: nord
   icons: unicode
-  tabs: [projects, local, remote, hidden, outdated, issues]
+  tabs: [projects, local, remote, starred, hidden, outdated, issues]
   defaultTree: true
   compactFolders: true
   treeGuides: true

@@ -90,7 +90,7 @@ github:
 
 Set each token in the environment of the shell that launches GitMate. The YAML contains the variable **name**. For a one-session prompt in Bash or Zsh, run `read -rs GITMATE_GITHUB_TOKEN`, paste the token, press Enter, then run `export GITMATE_GITHUB_TOKEN`. Repeat with `GITMATE_GITLAB_TOKEN` if needed.
 
-Discovery uses the API tokens. Clone, Fetch and Pull use the system Git credentials. With `ssh`, load the appropriate key into your agent. With `https`, configure a Git credential helper that works without an interactive prompt.
+Discovery and [Starred](starred.md) use the API tokens. For Starred, give a fine-grained GitHub token the **Starring** user permission with read access. Clone, Fetch and Pull use the system Git credentials. With `ssh`, load the appropriate key into your agent. With `https`, configure a Git credential helper that works without an interactive prompt.
 
 ## Initial catalog refresh
 

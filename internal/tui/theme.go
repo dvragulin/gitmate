@@ -11,7 +11,7 @@ import (
 )
 
 type palette struct {
-	projectFocus                                          lipgloss.Style
+	star, projectFocus                                    lipgloss.Style
 	catalogCursor                                         lipgloss.Style
 	body, table, header, sorter, border, title, highlight lipgloss.Style
 	menu, accent, warning, cursor, prompt, logs, help     lipgloss.Style
@@ -29,6 +29,7 @@ func defaultPalette() palette {
 	cursor := lipgloss.AdaptiveColor{Light: "#dce2f2", Dark: "#41445b"}
 	marked := lipgloss.AdaptiveColor{Light: "#d5ebe2", Dark: "#303f42"}
 	return palette{
+		star:          body.Foreground(lipgloss.AdaptiveColor{Light: "#936602", Dark: "#f2cb52"}),
 		projectFocus:  body.Foreground(lipgloss.AdaptiveColor{Light: "#166534", Dark: "#8de09a"}).Bold(true),
 		catalogCursor: body.Background(cursor),
 		body:          body, table: body, header: muted.Bold(true), sorter: accent.Bold(true), border: muted,

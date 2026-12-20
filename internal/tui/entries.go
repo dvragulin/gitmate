@@ -14,7 +14,7 @@ import (
 )
 
 func projectView(view string) bool {
-	return slices.Contains([]string{"projects", "local", "remote", "dirty", "outdated", "issues", "unassigned", "hidden", "selected"}, view)
+	return slices.Contains([]string{"projects", "local", "remote", "starred", "dirty", "outdated", "issues", "unassigned", "hidden", "selected"}, view)
 }
 
 func hasProjects(view string) bool {
@@ -118,6 +118,10 @@ func (m *model) includeProject(row domain.Row) bool {
 func (m *model) projectScope(row domain.Row) bool { return m.scope(m.view, row) }
 func (m *model) scope(view string, row domain.Row) bool {
 	switch view {
+	case "projects":
+		return !row.Starred && !row.StarOnly
+	case "starred":
+		return row.Starred
 	case "selected":
 		return m.selected[row.Key]
 	case "hidden":

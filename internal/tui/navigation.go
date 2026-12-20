@@ -332,7 +332,8 @@ func adjacentTab(current, count int, key string) int {
 func (m model) catalogTabs() []string {
 	tabs := m.settings.ui.Tabs
 	// Existing generated configs contain the old default explicitly.
-	if slices.Equal(tabs, []string{"projects", "local", "remote", "dirty", "outdated"}) {
+	if slices.Equal(tabs, []string{"projects", "local", "remote", "dirty", "outdated"}) ||
+		slices.Equal(tabs, []string{"projects", "local", "remote", "hidden", "outdated", "issues"}) {
 		return config.Defaults().UI.Tabs
 	}
 	return tabs
