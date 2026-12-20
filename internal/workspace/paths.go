@@ -44,7 +44,7 @@ func ProposedAssignment(project domain.Project, current domain.Assignment, space
 		if err != nil {
 			return domain.Assignment{}, err
 		}
-		next.NamespaceRoot, next.RelativePath = namespace, path
+		next.NamespaceRoot, next.RelativePath, next.ProjectPath = namespace, path, ""
 	}
 	return next, nil
 }
@@ -138,6 +138,13 @@ func (w *Workspace) checkPath(path string) (bool, error) {
 			root = r.Path
 			break
 		}
+	}
+	return checkUnder(root, path)
+}
+
+func checkUnder(root, path string) (bool, error) {
+	if root == "" {
+		return false, errors.New("workspace not found")
 	}
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == "." || !validRelative(filepath.ToSlash(relative)) {

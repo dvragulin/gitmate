@@ -47,21 +47,36 @@ Each row has its own branch, state and selection. Apply `/path:/cicd/deploy` to 
 
 ## Moving checkouts
 
-Select checkouts with `Space` and press `m`. Choose the destination workspace and press `Enter`. For a project named `team/cicd/deploy` currently at `~/GIT/work/deploy`, the following choices give different destinations in `personal`.
+Mark repositories or folders with `Space`. Use `c` to clone or `m` to move checkouts. For projects without a checkout, `m` assigns a destination for a future clone. Both actions open a single window with the workspace, path options and a live preview. In narrow terminals the preview appears below the options.
 
-| Path choice | Destination |
+### Choose a destination
+
+Use `Tab` and `Shift+Tab` to change sections. Select an option with `↑` or `↓` or click it. GitMate marks the default workspace with ★ and shows available space for the selected root when known. With one workspace, focus starts on the path options. Press `n` to add a workspace by entering its name and root. This saves the workspace immediately, even if you later cancel the operation.
+
+For example, consider `team/cicd/deploy` stored at `~/GIT/work/deploy`. Switching to `personal` gives these choices.
+
+| Path option | Destination |
 | --- | --- |
 | Keep relative path | `~/GIT/personal/deploy` |
 | Full repository path | `~/GIT/personal/team/cicd/deploy` |
 | Remove path prefix → `team` | `~/GIT/personal/cicd/deploy` |
+| Custom path → `tools/deploy-test` | `~/GIT/personal/tools/deploy-test` |
 
-**Keep relative path** is the default when all selected checkouts already have paths. For multiple projects, only shared prefixes can be removed. Press `]` to preview the paths and `[` to return. Resolve occupied or overlapping destinations before confirming. Moves must stay on the same filesystem.
+**Move** keeps relative paths by default when all eligible projects have assignments. **Clone** keeps existing assignments and applies your choices to unassigned projects. Press `K` to change this. If all eligible projects have assignments, choosing a different workspace or path applies it to them.
 
-Use `c` to clone. GitMate asks for a destination only for projects without an assigned path. Existing assignments are kept.
+Press `e` to enter a path relative to the workspace root. For one project include the final folder name. For multiple projects enter the parent folder. For example, `tools` puts `team/api` and `team/web` in `tools/api` and `tools/web`. Only shared prefixes can be removed. Use `Tab` to complete a directory, `Enter` to apply the edit or `Esc` to undo it.
+
+### Review and start
+
+GitMate checks paths in the background. Use `[` and `]` to switch between the destination tree, conflicts and skipped projects. Scroll with the mouse or arrow keys to inspect each path. The tree marks ready destinations with ✓, retained assignments with = and conflicts with ×.
+
+An occupied folder, overlapping destinations or two projects named `api` under the same custom parent can cause a conflict. Moves must stay on the same filesystem. Already cloned projects are skipped during Clone. Correct the path in the same window or press `r` to check again. Changing tabs, resizing or opening help preserves your choices. If you cancel and reopen the same action for the same selection and workspaces, GitMate restores the last draft in this session and checks the paths again.
+
+Press `Enter` on the action button or click it once. With conflicts, the button explicitly limits the operation to ready projects. Blocked and skipped projects stay selected. If the check finds a change before submission, GitMate shows the revised preview for review. Follow queued work in **[4] Progress**.
 
 ## Group operations
 
-Filter first, then press `Space` on a folder. Matching descendants are selected even when folded. Selection can include projects outside the current view. Use `:selected` to check the targets and `a C` to clear the selection. For a batch, switch between **Summary**, **Preview** and **Conflicts** with `[` and `]`. Check skipped projects before confirming.
+Filter first, then press `Space` on a folder. Matching descendants are selected even when folded. Selection can include projects outside the current view. Use `:selected` to check the targets and `a C` to clear the selection. For other batch actions such as Fetch, switch between **Summary**, **Preview** and **Conflicts** with `[` and `]`. Check skipped projects before confirming.
 
 ## Hiding, restoring and deleting repositories
 

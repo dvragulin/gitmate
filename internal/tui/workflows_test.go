@@ -119,11 +119,11 @@ func TestBatchReviewAndRecheck(t *testing.T) {
 	}
 }
 
-func TestBatchFetchCloneHide(t *testing.T) {
+func TestBatchFetchHide(t *testing.T) {
 	for _, tc := range []struct {
 		key, kind string
 		count     int
-	}{{"F", "fetch", 2}, {"c", "clone", 2}, {"h", "hide", 4}} {
+	}{{"F", "fetch", 2}, {"h", "hide", 4}} {
 		m := demoCatalog(4)
 		pressKey(m, tea.KeyCtrlA)
 		typeKey(m, tc.key)

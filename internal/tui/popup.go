@@ -121,6 +121,11 @@ func (m model) overlays(lines []string) {
 			lines[i] = p.menu.Faint(true).Render(ansi.Strip(line))
 		}
 	}
+	if m.dialog != nil && m.dialog.placement != nil {
+		box, _ := m.placementBox()
+		overlay(lines, box, (m.width-ansi.StringWidth(box[0]))/2, (len(lines)-len(box))/2, m.width)
+		return
+	}
 	if m.dialog != nil && (m.dialog.kind == "actions-menu" || m.dialog.kind == "sort") {
 		m.actionOverlay(lines)
 		return

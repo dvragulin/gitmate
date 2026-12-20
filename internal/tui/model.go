@@ -106,6 +106,7 @@ type model struct {
 	input                          textinput.Model
 	mode                           string
 	dialog                         *dialog
+	placementDraft                 *placementDraft
 	logs                           []string
 	waitLabel                      string
 	busySince, readSince           time.Time
@@ -132,8 +133,9 @@ type entry struct {
 }
 
 type dialog struct {
+	space       string
 	editRoot    string
-	canKeep     bool
+	placement   *placementDialog
 	filter      string
 	filtering   bool
 	allActions  []actionItem
@@ -145,21 +147,16 @@ type dialog struct {
 	tab         int
 	actions     []actionItem
 
-	pathIssues          map[domain.Key]string
-	pathOrder           []domain.Key
-	pathPreview         bool
-	pathIndex, pathLine int
-	kind, title         string
-	options             []string
-	lines               []string
-	cursor, offset      int
-	keys, cloneAfter    []domain.Key
-	space               string
-	detail              *domain.Key
-	operation           int64
-	visibility          bool
-	gitAction           string
-	apply               func() tea.Msg
+	kind, title string
+
+	lines          []string
+	cursor, offset int
+	keys           []domain.Key
+	detail         *domain.Key
+	operation      int64
+	visibility     bool
+	gitAction      string
+	apply          func() tea.Msg
 }
 
 type snapshotMsg struct {
@@ -186,12 +183,6 @@ type visibilityMsg struct {
 	state    workspace.Visibility
 	notice   string
 	err      error
-}
-
-type planMsg struct {
-	plan       workspace.Plan
-	cloneAfter []domain.Key
-	err        error
 }
 
 type launchMsg struct {
@@ -476,8 +467,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if changed || !hasProjects(m.view) {
 				m.rebuild()
 			}
-			if changed && m.dialog != nil && m.dialog.kind == "assign-root" {
-				m.refreshPathIssues()
+			if changed && m.dialog != nil && m.dialog.placement != nil && !m.dialog.placement.locked && !m.dialog.placement.checking {
+				return m, tea.Batch(m.refreshTick(), m.checkPlacement(false))
 			}
 		}
 		return m, m.refreshTick()
@@ -511,28 +502,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.showBranches(msg)
 	case deleteReviewMsg:
 		m.showDelete(msg)
-	case planMsg:
-		m.busy = false
-		if msg.err != nil {
-			m.notifyResult("", msg.err)
-			break
-		}
-		var lines []string
-		for _, c := range msg.plan.Changes {
-			if c.From != "" {
-				lines = append(lines, c.After.Key.String()+"  "+c.From)
-			} else {
-				lines = append(lines, c.After.Key.String())
-			}
-			lines = append(lines, "    → "+c.To)
-		}
-		if len(msg.cloneAfter) > 0 {
-			lines = append(lines, m.trf("Cloning will start for %d projects after saving.", len(msg.cloneAfter)))
-		}
-		keys := m.keys()
-		m.confirm("Save assignment", lines, func() tea.Msg {
-			return resultMsg{clearKeys: keys, notice: "Changes queued", err: m.core.Commit(msg.plan, msg.cloneAfter)}
-		})
+	case placementMsg:
+		return m, m.receivePlacement(msg)
+	case directoryMsg:
+		return m, m.receiveDirectory(msg)
 	case launchMsg:
 		if msg.err != nil {
 			m.busy = false
@@ -544,7 +517,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return resultMsg{clearKeys: msg.clearKeys, released: true, notice: map[string]string{"lazygit": "Lazygit exited", "editor": "Editor exited"}[msg.name], err: err}
 		})
 	case tea.MouseMsg:
-		if m.settings.ui.EnableMouse && (m.dialog != nil && m.dialog.kind != "assign-root" || m.searchWindow() || m.popup != nil) {
+		if m.settings.ui.EnableMouse && (m.dialog != nil || m.searchWindow() || m.popup != nil) {
 			return m, m.modalMouse(msg)
 		}
 		m.logoHovered = m.overLogo(msg)
@@ -573,6 +546,9 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
 	if key == "ctrl+c" {
 		return tea.Quit
+	}
+	if m.dialog != nil && m.dialog.placement != nil && (key != "?" || m.dialog.placement.edit != "" || m.dialog.placement.locked) {
+		return m.placementKey(msg)
 	}
 	if m.checkBranches != nil {
 		if key == "esc" {
@@ -606,8 +582,8 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		m.suspended = nil
 		m.mode, m.notice, m.popup, m.dialog, m.input = old.mode, old.notice, old.popup, old.dialog, old.input
 		m.suggestionCursor, m.suggestionMoved = old.cursor, old.moved
-		if m.dialog != nil && m.dialog.kind == "assign-root" {
-			m.refreshPathIssues()
+		if m.dialog != nil && m.dialog.placement != nil {
+			return m.checkPlacement(false)
 		}
 		if m.mode != "" {
 			m.resizePrompt()
@@ -689,7 +665,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		m.visual = nil
 	}
 	if hasProjects(m.view) && len(m.selected) > 1 {
-		kind := map[string]string{"h": "hide", "F": "fetch", "c": "clone", "p": "pull"}[key]
+		kind := map[string]string{"h": "hide", "F": "fetch", "p": "pull"}[key]
 		if kind != "" {
 			if kind == "hide" && m.view == "hidden" {
 				kind = "restore"
@@ -805,7 +781,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 	case " ":
 		m.mouseAnchor = active.id
-		m.toggleEntry(active, true)
+		m.toggleEntry(active)
 	case "alt+ ", "shift+space":
 		if active.tree {
 			for _, r := range m.treeProjects[active.groupStart:active.groupEnd] {
@@ -882,13 +858,9 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		if m.view == "queue" && active.activeOp {
 			return m.run("Cancellation requested", func() error { return m.core.Cancel(active.operation) })
 		}
-	case "m":
+	case "m", "c":
 		if keys := m.keys(); len(keys) > 0 {
-			m.assign(keys, nil)
-		}
-	case "c":
-		if keys := m.keys(); len(keys) > 0 {
-			return m.cloneTargets(keys, false)
+			return m.openPlacement(keys, key == "c")
 		}
 	case "F":
 		keys := m.keys()
@@ -946,7 +918,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (m *model) toggleEntry(active entry, advance bool) {
+func (m *model) toggleEntry(active entry) {
 	m.visual = nil
 	if active.tree {
 		m.toggleGroup(active)
@@ -956,9 +928,6 @@ func (m *model) toggleEntry(active entry, advance bool) {
 			delete(m.selected, k)
 		} else {
 			m.selected[k] = true
-		}
-		if advance && m.view != "selected" {
-			m.move(1)
 		}
 	}
 	m.selectionChanged()
@@ -1112,9 +1081,6 @@ func (m *model) mouse(msg tea.MouseMsg) {
 		return
 	}
 	if m.dialog != nil {
-		if m.dialog.kind == "assign-root" {
-			m.rootMouse(msg)
-		}
 		return
 	}
 	g := m.geometry()
@@ -1181,7 +1147,7 @@ func (m *model) mouse(msg tea.MouseMsg) {
 				m.rebuild()
 			} else {
 				m.mouseAnchor = active.id
-				m.toggleEntry(active, false)
+				m.toggleEntry(active)
 			}
 			return
 		}

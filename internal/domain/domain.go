@@ -36,6 +36,7 @@ type Assignment struct {
 	WorkspacePath string `yaml:"workspace_path"`
 	LocalOnly     bool   `yaml:"local_only,omitempty"`
 	NamespaceRoot string `yaml:"namespace_root,omitempty"`
+	ProjectPath   string `yaml:"project_path,omitempty"`
 	RelativePath  string `yaml:"relative_path"`
 	Managed       bool   `yaml:"managed"`
 	Origin        string `yaml:"origin,omitempty"`

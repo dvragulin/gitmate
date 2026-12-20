@@ -13,34 +13,36 @@ import (
 )
 
 func TestWorkspaceColumnsAndMovePreview(t *testing.T) {
-	m := assignmentCatalog(1)
-	m.Update(tea.WindowSizeMsg{Width: 152, Height: 30})
+	m := assignmentCatalog(t, 1)
+	m.Update(tea.WindowSizeMsg{Width: max(152, 3*len(m.workspace)+40), Height: 30})
 	if indexColumn(m.columns(), "WORKSPACE") >= 0 {
 		t.Fatal("single workspace took a column")
 	}
-	m.snapshot.Workspaces = append(m.snapshot.Workspaces, config.Workspace{Name: "target", Path: "/example/elsewhere/code"})
+	m.snapshot.Workspaces = append(m.snapshot.Workspaces, config.Workspace{Name: "target", Path: m.workspace + "/other"})
 	if indexColumn(m.columns(), "WORKSPACE") < 0 {
 		t.Fatal("missing workspace column")
 	}
 	r := &m.snapshot.Rows[0]
-	r.Assignment = &domain.Assignment{Key: r.Key, Workspace: "home", RelativePath: "deploy"}
-	r.LocalPath = "/work/home/deploy"
+	r.Assignment = &domain.Assignment{Key: r.Key, Workspace: "home", WorkspacePath: m.snapshot.Workspaces[0].Path, RelativePath: "deploy"}
+	r.LocalPath = m.snapshot.Workspaces[0].Path + "/deploy"
 	typeKey(m, "m")
 	pressKey(m, tea.KeyDown)
 	pressKey(m, tea.KeyEnter)
-	if !m.dialog.keepPath() {
+	if !m.dialog.placement.options.KeepRelative {
 		t.Fatal("moving a checkout changed its relative path")
 	}
-	if dst, err := m.destination(r); err != nil || dst != "/example/elsewhere/code/deploy" {
-		t.Fatal(dst, err)
+	reviewPlacement(t, m)
+	if dst := m.dialog.placement.review.Items[0].Change.To; dst != m.workspace+"/other/deploy" {
+		t.Fatal(dst)
 	}
 	pressKey(m, tea.KeyDown)
-	if dst, err := m.destination(r); err != nil || dst != "/example/elsewhere/code/"+r.NamespacePath {
-		t.Fatal(dst, err)
+	reviewPlacement(t, m)
+	if dst := m.dialog.placement.review.Items[0].Change.To; dst != m.workspace+"/other/"+r.NamespacePath {
+		t.Fatal(dst)
 	}
 	pressKey(m, tea.KeyEsc)
 	m.command("workspaces")
-	if len(m.entries) != 2 || !strings.Contains(ansi.Strip(m.View()), "/example/elsewhere/code") {
+	if len(m.entries) != 2 || !strings.Contains(ansi.Strip(m.View()), m.workspace+"/other") {
 		t.Fatal("workspace list lost a path")
 	}
 	m.command("workspace home")
@@ -97,23 +99,23 @@ func TestSlowDeleteProgressSurvivesRemovedRows(t *testing.T) {
 }
 
 func TestEditWorkspacePathRequiresConfirmation(t *testing.T) {
-	m := assignmentCatalog(1)
+	m := assignmentCatalog(t, 1)
 	m.command("workspaces")
 	typeKey(m, "e")
 	if m.mode != "edit-workspace" {
 		t.Fatal(m.mode)
 	}
 	pressKey(m, tea.KeyEnter)
-	if m.mode != "workspace-path" || m.input.Value() != "/work/home" {
+	if m.mode != "workspace-path" || m.input.Value() != m.workspace+"/home" {
 		t.Fatal(m.mode, m.input.Value())
 	}
-	m.input.SetValue("/example/alternate")
+	m.input.SetValue(m.workspace + "/alternate")
 	pressKey(m, tea.KeyEnter)
 	if m.dialog == nil || m.dialog.kind != "confirm" || !strings.Contains(strings.Join(m.dialog.lines, " "), "Files will stay in place") {
 		t.Fatal("missing confirmation")
 	}
 	pressKey(m, tea.KeyEsc)
-	if m.dialog != nil || m.workspacePath("home") != "/work/home" {
+	if m.dialog != nil || m.workspacePath("home") != m.workspace+"/home" {
 		t.Fatal("cancel changed workspace")
 	}
 }

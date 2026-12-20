@@ -151,6 +151,15 @@ func (m model) keyEntries() []entry {
 			{"a s", "Fetch and pull with fast-forward only"}, {"a P", "Prune origin"}, {"a D", "Clean merged branches"},
 			{"a Y", "Copy paths"}, {"a B", "Open current project in browser"}, {"a a", "Assign a workspace"},
 		}},
+		{"Clone and move", []commandItem{
+			{"Tab / Shift+Tab", "Focus the next or previous block"},
+			{"[ / ]", "Preview, conflicts and skipped projects"},
+			{"e / Tab", "Edit the relative path / complete a directory"},
+			{"n", "Create a workspace here"},
+			{"K", "Keep or replace assigned clone paths"},
+			{"r", "Check destinations again"},
+			{"Enter", "Submit from the action button"},
+		}},
 		{"Panels and commands", []commandItem{
 			{"1 / 2 / 3", "Catalog / Status / Project"},
 			{"Click", "Switch catalog tab or Tree / List"},

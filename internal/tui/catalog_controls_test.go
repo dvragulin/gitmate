@@ -239,6 +239,7 @@ func TestAcceptedOperationClearsMarksAndShowsSuccess(t *testing.T) {
 	m := demoCatalog(70)
 	m.move(42)
 	pressKey(m, tea.KeySpace)
+	m.move(1)
 	pressKey(m, tea.KeySpace)
 	keys := m.keys()
 	nav := m.navigation()

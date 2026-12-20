@@ -8,6 +8,9 @@ func (m *model) modalMouse(msg tea.MouseMsg) tea.Cmd {
 	if msg.Action != tea.MouseActionPress || m.height < 9 || m.width < 24 || m.busy {
 		return nil
 	}
+	if m.dialog != nil && m.dialog.placement != nil {
+		return m.placementMouse(msg)
+	}
 	switch msg.Button {
 	case tea.MouseButtonWheelUp:
 		return m.key(tea.KeyMsg{Type: tea.KeyUp})
@@ -97,10 +100,6 @@ func (m *model) modalMouse(msg tea.MouseMsg) tea.Cmd {
 		names, _ := d.branches.choices(d.tab == 1)
 		i := max(0, d.cursor-(h-headers-2)+1) + y - headers
 		if y >= headers && i < len(names) {
-			d.cursor = i
-		}
-	case "assign-space":
-		if i := msg.Y - 1 + d.offset; msg.Y > 0 && i < len(d.options) {
 			d.cursor = i
 		}
 	case "pull", "delete":

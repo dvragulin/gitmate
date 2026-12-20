@@ -27,9 +27,6 @@ func (m *model) confirmProjects(kind string, keys []domain.Key) {
 		line := key.String()
 		if r := m.row(key); r != nil {
 			line = r.SourceName() + "  " + r.NamespacePath
-			if kind == "clone" && r.LocalPath != "" {
-				line += "\n  → " + r.LocalPath
-			}
 			if kind == "pull" {
 				g := r.Repo.Git
 				branch := g.Branch
@@ -56,26 +53,6 @@ func (m *model) confirmProjects(kind string, keys []domain.Key) {
 		d.lines = append(d.lines, line)
 	}
 	m.dialog = d
-}
-
-func (m *model) assign(keys, cloneAfter []domain.Key) {
-	if len(m.workspaceNames()) == 0 {
-		m.notice = "Press n in :workspaces to create a workspace"
-		return
-	}
-	m.dialog = &dialog{kind: "assign-space", title: m.trf("Workspace · %d", len(keys)),
-		keys: keys, cloneAfter: cloneAfter, options: m.workspaceNames()}
-	if row := m.row(keys[0]); row != nil {
-		for i, root := range m.snapshot.Workspaces {
-			if root.Default {
-				m.dialog.cursor = i
-			}
-		}
-		if i := slices.Index(m.dialog.options, row.Workspace()); i >= 0 {
-			m.dialog.cursor = i
-		}
-		m.dialog.offset = max(0, m.dialog.cursor-m.modalHeight()+1)
-	}
 }
 
 func (m *model) commonRoots(keys []domain.Key) []string {
@@ -157,55 +134,7 @@ func (m *model) dialogKey(key string) tea.Cmd {
 		}
 		lines := m.wrappedDialogLines()
 		d.offset = moveOffset(key, d.offset, len(lines), m.modalHeight())
-	case "assign-space", "assign-root":
-		if d.kind == "assign-root" {
-			switch key {
-			case "[", "]", "tab", "shift+tab":
-				d.pathPreview = !d.pathPreview
-				return nil
-			}
-			if d.pathPreview && key != "enter" {
-				m.scrollPaths(key)
-				return nil
-			}
-		}
-		if key == "enter" {
-			if d.kind == "assign-space" {
-				d.space = d.options[d.cursor]
-				d.kind, d.title, d.cursor, d.offset = "assign-root", m.tr("Root group for the local path"), 0, 0
-				d.options = append([]string{m.tr("Full repository path")}, m.commonRoots(d.keys)...)
-				d.canKeep = len(d.cloneAfter) == 0 && !slices.ContainsFunc(d.keys, func(key domain.Key) bool { row := m.row(key); return row == nil || row.Assignment == nil })
-				if d.canKeep {
-					d.options = append([]string{m.tr("Keep relative path")}, d.options...)
-				}
-				m.refreshPathIssues()
-				return nil
-			}
-			if len(d.pathIssues) > 0 {
-				d.pathPreview, d.pathIndex, d.pathLine = true, 0, 0
-				return nil
-			}
-			namespace := d.rootPrefix()
-			m.waitLabel = "Checking paths"
-			m.dialog = nil
-			m.busy = true
-			return func() tea.Msg {
-				plan, err := m.core.PlanAssign(d.keys, d.space, namespace, d.keepPath())
-				return planMsg{plan: plan, cloneAfter: d.cloneAfter, err: err}
-			}
-		}
-		next := moveOffset(key, d.cursor, len(d.options), 1)
-		if d.cursor != next {
-			d.cursor, d.pathIndex, d.pathLine = next, 0, 0
-			if d.kind == "assign-root" {
-				m.refreshPathIssues()
-			}
-		}
-		if d.kind == "assign-root" {
-			d.offset = m.rootLayout(m.geometry().catalogWidth-2, m.modalHeight()).first
-		} else {
-			d.offset = d.optionOffset(m.modalHeight())
-		}
+
 	}
 	return nil
 }
@@ -246,9 +175,6 @@ func (m *model) dialogLines() []string {
 			return m.projectDetail(*row)
 		}
 		return []string{m.tr("Project is no longer in the catalog")}
-	}
-	if len(d.options) > 0 {
-		return d.options
 	}
 	return d.lines
 }

@@ -168,15 +168,17 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	failPage.Store(false)
 	omitSecond.Store(false)
 	renamed.Store(false)
-	plan, err := core.PlanAssign([]domain.Key{key}, "home", "team", false)
+	keys := []domain.Key{key}
+	options := Placement{Space: "home", Clone: true, Prefix: "team"}
+	shown, err := ReviewPlacement(ctx, cached, keys, options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(cfg.Workspaces[0].Path, "repo"); plan.Changes[0].To != want {
-		t.Fatalf("target=%q want %q", plan.Changes[0].To, want)
+	if want := filepath.Join(cfg.Workspaces[0].Path, "repo"); shown.Items[0].Change.To != want {
+		t.Fatal(shown)
 	}
-	if err := core.Commit(plan, []domain.Key{key}); err != nil {
-		t.Fatal(err)
+	if _, ok, err := core.SubmitPlacement(ctx, keys, options, shown); err != nil || !ok {
+		t.Fatalf("submit clone %v %v", ok, err)
 	}
 	cloned := wait(t, core, func(s Snapshot) bool {
 		row := projectRow(s, key)
@@ -245,7 +247,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if row := projectRow(now, domain.Key{Instance: "first", ProjectID: 2}); row.Name != "docs" || row.Available {
 		t.Fatalf("complete discovery did not retain the unavailable project: %+v", row)
 	}
-	plan, err = core.PlanAssign([]domain.Key{key}, "moved", "", true)
+	plan, err := core.PlanAssign([]domain.Key{key}, "moved", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

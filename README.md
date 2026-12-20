@@ -66,6 +66,8 @@ gitmate init
 
 On the main screen, `?` opens the keyboard reference, `:` opens the command list and `q` exits GitMate. To change the interface language, open `:settings`, select **Language** and save with `Ctrl+S`.
 
+[Clone and Move](docs/en/workspace.md#moving-checkouts) show the workspace, path options and destination tree in one window. Use `e` to enter a custom path. For a batch, review conflicts and skipped projects before starting.
+
 ## Documentation
 
 | Guide | Contents |

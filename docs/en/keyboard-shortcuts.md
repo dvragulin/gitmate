@@ -36,7 +36,7 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 
 | Key | Action |
 | --- | --- |
-| `Space` | Toggle a project or all matching projects under a folder, including folded descendants |
+| `Space` | Toggle a project or all matching projects under a folder, including folded descendants. The cursor stays on the row |
 | `Click` | Select a row, fold a folder via its icon or switch a header tab |
 | `Shift+Click` | Select a range from the previous click |
 | `V` | Start a range, move, press again to keep it |
@@ -54,7 +54,7 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | --- | --- |
 | `r` | Refresh the server catalog from panel 1 |
 | `m` | Assign a destination or [move selected checkouts](workspace.md#moving-checkouts) |
-| `c` | Clone selected projects, choosing destinations for unassigned projects |
+| `c` | [Clone selected projects](workspace.md#moving-checkouts) and review paths |
 | `F` / `p` | Fetch origin refs, review and confirm a fast-forward Pull |
 | `d` | Review permanent local deletion or forget a missing checkout |
 | `a` / `Ctrl+K` | Open repository actions or search context actions |
@@ -66,6 +66,21 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | `a Y` / `a B` | Copy selected paths or open the focused project in the browser |
 | `l` / `e` / `t` | Open Lazygit, editor or terminal for a local project |
 | `o` / `b` / `y` | Open the file manager, open the browser or copy a path |
+
+## Clone and Move
+
+| Key | Action |
+| --- | --- |
+| `Tab` / `Shift+Tab` | Focus the next or previous section. During path input, cycle directory completions |
+| `↑` / `↓`, `k` / `j` | Choose a workspace or path option, or inspect a preview row |
+| `[` / `]` | Switch between Preview, Conflicts and Skipped |
+| `e` | Edit the relative path for one project or parent directory for a batch |
+| `K` | Toggle keeping assigned paths during Clone |
+| `n` | Create and select a workspace |
+| `r` | Check paths again |
+| `←` / `→` | Switch between the action and Cancel when the buttons have focus |
+| `Enter` | Apply an edit, advance to the next control or activate the focused button |
+| `Esc` | Cancel an edit or close the window |
 
 ## Search, dialogs and settings
 

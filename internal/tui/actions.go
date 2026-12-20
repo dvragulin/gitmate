@@ -119,7 +119,7 @@ func (m *model) openSort() {
 }
 
 func (d *dialog) centered() bool {
-	return d != nil && (d.kind == "branches" || d.kind == "pull" || d.kind == "delete" || d.kind == "batch" || d.kind == "actions-menu" || d.kind == "sort")
+	return d != nil && (d.placement != nil || d.kind == "branches" || d.kind == "pull" || d.kind == "delete" || d.kind == "batch" || d.kind == "actions-menu" || d.kind == "sort")
 }
 
 func (m *model) moveAction(key string) tea.Cmd {
@@ -236,7 +236,7 @@ func (m *model) actionKey(key string) tea.Cmd {
 	case "B":
 		item.key = "b"
 	case " ":
-		m.toggleEntry(m.current(), true)
+		m.toggleEntry(m.current())
 		return nil
 	case "Y":
 		core := m.core

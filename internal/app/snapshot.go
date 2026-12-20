@@ -57,11 +57,13 @@ type Snapshot struct {
 	Recovery     []string
 }
 
-// Without discovery data the stored prefix and relative path together
-// describe the project that the assignment preview and planner must use.
+// Preserve the server namespace even when a custom path renames the checkout
+// and the source is temporarily absent from the catalog.
 func assignedProject(a domain.Assignment) domain.Project {
 	path := a.RelativePath
-	if a.NamespaceRoot != "" {
+	if a.ProjectPath != "" {
+		path = a.ProjectPath
+	} else if a.NamespaceRoot != "" {
 		path = a.NamespaceRoot + "/" + path
 	}
 	return domain.Project{Key: a.Key, Name: a.Key.String(), NamespacePath: path, Namespace: a.NamespaceRoot}

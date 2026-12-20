@@ -1,25 +1,81 @@
 package tui
 
 import (
-	"errors"
-	"fmt"
+	"context"
+	"slices"
 	"strings"
+	"time"
 
+	"gitmate/internal/app"
+	"gitmate/internal/config"
 	"gitmate/internal/domain"
 	"gitmate/internal/workspace"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 )
 
-// The preview and PlanAssign must interpret the highlighted option identically.
-func (d *dialog) keepPath() bool { return d.canKeep && d.cursor == 0 }
+const (
+	focusWorkspace = iota
+	focusPath
+	focusPreview
+	focusSubmit
+)
 
-func (d *dialog) fixedOptions() int {
-	if d.canKeep {
-		return 2
-	}
-	return 1
+// Remember only inputs for a cancelled operation. Filesystem results and
+// confirmation focus must never carry over to a reopened window.
+type placementDraft struct {
+	keys       []domain.Key
+	roots      []config.Workspace
+	options    app.Placement
+	tab, index int
+}
+
+func (m *model) closePlacement() {
+	d := m.dialog.placement
+	d.stop()
+	m.placementDraft = &placementDraft{m.dialog.keys, d.roots, d.options, d.tab, d.index}
+	m.dialog = nil
+}
+
+type placementDialog struct {
+	allAssigned               bool
+	options                   app.Placement
+	roots                     []config.Workspace
+	prefixes                  []string
+	canKeep, assigned         bool
+	focus, choice, tab, index int
+	cancelButton              bool
+	edit, newName, note       string
+	input                     textinput.Model
+	beforeEdit                app.Placement
+	beforeChoice              int
+	matches                   []string
+	match, completion         int
+	review                    app.PlacementReview
+	tree                      []pathLine
+	conflicts, skipped        []pathLine
+	ready                     int
+	checking, locked          bool
+	cancel                    context.CancelFunc
+	generation                int
+}
+
+type placementMsg struct {
+	owner             *placementDialog
+	generation        int
+	review            app.PlacementReview
+	submit, submitted bool
+	err               error
+}
+
+type directoryMsg struct {
+	owner   *placementDialog
+	version int
+	matches []string
+	created string
+	roots   []config.Workspace
+	err     error
 }
 
 func (m model) workspacePath(name string) string {
@@ -31,379 +87,459 @@ func (m model) workspacePath(name string) string {
 	return ""
 }
 
-func (d *dialog) rootPrefix() string {
-	if d.cursor < d.fixedOptions() {
-		return ""
-	}
-	return d.options[d.cursor]
-}
-
-// Keep the command targets in selection order. The preview puts conflicts
-// first, followed by newly assigned paths and existing clone destinations.
-func (m *model) refreshPathIssues() {
-	d := m.dialog
-	paths := make(map[domain.Key]string)
-	for i := range m.snapshot.Rows {
-		r := &m.snapshot.Rows[i]
-		if r.Assignment != nil {
-			paths[r.Key] = workspace.AssignmentPath(m.workspacePath(r.Workspace()), *r.Assignment)
-		}
-	}
-	keys := d.keys
-	if len(d.cloneAfter) > 0 {
-		keys = d.cloneAfter
-	}
-	d.pathIssues = make(map[domain.Key]string)
-	for _, k := range keys {
-		path, err := m.destination(m.row(k))
-		if err != nil {
-			d.pathIssues[k] = err.Error()
-			continue
-		}
-		paths[k] = path
-	}
-	conflicts := workspace.PathConflicts(m.workspace, paths)
-	d.pathOrder = d.pathOrder[:0]
-	var changes, kept []domain.Key
-	for _, k := range keys {
-		if other, found := conflicts[k]; found {
-			name := other.String()
-			if r := m.row(other); r != nil {
-				name = r.SourceName() + " · " + r.NamespacePath
-			}
-			d.pathIssues[k] = m.trf("Path conflicts with %s", name)
-		}
-		switch {
-		case d.pathIssues[k] != "":
-			d.pathOrder = append(d.pathOrder, k)
-		case len(d.cloneAfter) > 0 && m.row(k).Assignment != nil:
-			kept = append(kept, k)
-		default:
-			changes = append(changes, k)
-		}
-	}
-	d.pathOrder = append(d.pathOrder, changes...)
-	d.pathOrder = append(d.pathOrder, kept...)
-}
-
-func (m model) destination(r *domain.Row) (string, error) {
-	if r == nil {
-		return "", errors.New(m.tr("Project is no longer in the catalog"))
-	}
-	d := m.dialog
-	var before domain.Assignment
-	if r.Assignment != nil {
-		before = *r.Assignment
-		// Clone only assigns unassigned projects in a mixed selection.
-		if len(d.cloneAfter) > 0 {
-			return r.LocalPath, nil
-		}
-	}
-	if m.workspacePath(d.space) == "" {
-		return "", errors.New(m.tr("Workspace is no longer available"))
-	}
-	next, err := workspace.ProposedAssignment(r.Project, before, d.space, d.rootPrefix(), d.keepPath())
-	if err != nil {
-		return "", err
-	}
-	return workspace.AssignmentPath(m.workspacePath(d.space), next), nil
-}
-
-func (m model) rootTabs(width int) (title string, previewStart int) {
-	d, p := m.dialog, m.settings.palette
-	left, right := d.title, m.tr("Preview")
-	if ansi.StringWidth(left+right)+11 > width {
-		left = m.tr("Root group")
-	}
-	if ansi.StringWidth(left+right)+11 > width {
-		left = m.tr("Root")
-	}
-	prefix := " [1] "
-	if ansi.StringWidth(left+right)+11 > width {
-		prefix = " "
-	}
-	tab := func(name string, active bool) string {
-		if active {
-			return p.highlight.Render("● " + name)
-		}
-		return p.title.Render(name)
-	}
-	title = m.panelFrame(1).Render(prefix) + tab(left, !d.pathPreview) + p.title.Render(" / ")
-	previewStart = 1 + ansi.StringWidth(title)
-	title += tab(right, d.pathPreview)
-	if n := len(d.pathOrder); n > 1 {
-		count := fmt.Sprintf(" (%d)", n)
-		if ansi.StringWidth(title+count) < width {
-			title += p.menu.Render(count)
-		}
-	}
-	if n := len(d.pathIssues); n > 0 {
-		label := m.trf(" · %d blocked", n)
-		if ansi.StringWidth(title+label) < width {
-			title += p.failure.Render(label)
-		}
-	}
-	return title + " ", previewStart
-}
-
-// The full-path option stays above the scrollable list of prefixes. Share
-// these coordinates between rendering and mouse hit testing.
-type rootLayout struct {
-	first, count int
-	sample       []string
-}
-
-func (m model) rootLayout(width, height int) rootLayout {
-	d := m.dialog
-	if len(d.options) == d.fixedOptions() {
-		return rootLayout{sample: m.pathSample(width, height)}
-	}
-	// Fixed choices, two borders, and at least one visible prefix.
-	var sample []string
-	if height > 3+d.fixedOptions() {
-		sample = m.pathSample(width, height)
-		sample = sample[:min(len(sample), height-3-d.fixedOptions())]
-	}
-	count := min(len(d.options)-d.fixedOptions(), max(1, height-2-d.fixedOptions()-len(sample)))
-	return rootLayout{first: max(d.fixedOptions(), d.optionOffset(count)), count: count, sample: sample}
-}
-
-func (m model) rootBoxWidth(width int) int {
-	boxWidth := max(40, ansi.StringWidth(m.tr("Remove path prefix"))+6)
-	for _, option := range m.dialog.options {
-		boxWidth = max(boxWidth, ansi.StringWidth(option)+6)
-	}
-	return min(width-2, boxWidth)
-}
-
-func (m model) renderRootChoices(width, height int) []string {
-	d, p := m.dialog, m.settings.palette
-	layout := m.rootLayout(width, height)
-	label := m.tr("Remove path prefix")
-	boxWidth := m.rootBoxWidth(width)
-	choice := func(i int) string {
-		marker, style := "○ ", p.body
-		if d.cursor == i {
-			marker, style = "● ", p.cursor
-		}
-		value := compactProjectPath(clean(d.options[i]), boxWidth-6)
-		return style.Render(pad(" "+marker+value, boxWidth-2))
-	}
-	var lines []string
-	for i := range d.fixedOptions() {
-		lines = append(lines, "  "+choice(i))
-	}
-	if layout.count > 0 {
-		var items []string
-		for i := layout.first; i < layout.first+layout.count; i++ {
-			items = append(items, choice(i))
-		}
-		title := p.dashboardLabel.Bold(true).Render(" " + label + " ")
-		if height < 4 {
-			lines = append(lines, " "+title, "  "+items[0])
-		} else {
-			box := renderPanel(title, "", items, boxWidth, layout.count+2, p.border, p.body)
-			for _, line := range box {
-				lines = append(lines, " "+line)
-			}
-		}
-	}
-	if len(layout.sample) > 0 && len(lines)+len(layout.sample) < height {
-		lines = append(lines, "")
-	}
-	return append(lines, layout.sample...)
-}
-
-// Keep a live destination on the options tab, even for long lists of roots.
-func (m model) pathSample(width, height int) []string {
-	if height < 2 {
+func (m *model) openPlacement(keys []domain.Key, clone bool) tea.Cmd {
+	roots := m.snapshot.Workspaces
+	if len(roots) == 0 {
+		m.notice = m.tr("Press n in :workspaces to create a workspace")
 		return nil
 	}
-	d, p := m.dialog, m.settings.palette
-	if len(d.pathOrder) > 1 || len(d.pathIssues) > 0 {
-		return m.pathSamples(width, height)
-	}
-	path, err := m.destination(m.row(d.keys[0]))
-	style := p.body
-	if err != nil {
-		path, style = err.Error(), p.failure
-	}
-	label := m.tr("Local path") + ": "
-	if ansi.StringWidth(label) > width/3 {
-		label = "→ "
-	}
-	available := max(1, width-ansi.StringWidth(label)-3)
-	parts := strings.Split(ansi.Hardwrap(clean(path), available, true), "\n")
-	limit := max(1, height/3)
-	if len(parts) > limit {
-		parts = []string{compactProjectPath(clean(path), available)}
-	}
-	lines := make([]string, 0, len(parts))
-	for _, part := range parts {
-		lines = append(lines, p.dashboardLabel.Render("  "+label)+style.Render(part))
-		label = strings.Repeat(" ", ansi.StringWidth(label))
-	}
-	return lines
-}
-
-func (m model) pathSamples(width, height int) []string {
-	d, p := m.dialog, m.settings.palette
-	limit := min(4, max(1, height/3))
-	count := min(3, limit, len(d.pathOrder))
-	if limit > 1 && count == limit && count < len(d.pathOrder) {
-		count--
-	}
-	var lines []string
-	for _, key := range d.pathOrder[:count] {
-		r := m.row(key)
-		path, err := m.destination(r)
-		marker, style := "→ ", p.body
-		if err != nil {
-			marker, style, path = "! ", p.failure, err.Error()
-		} else if d.pathIssues[key] != "" {
-			marker, style = "! ", p.failure
-		} else if r.LocalPath == path {
-			marker, style = "= ", p.menu
-		}
-		lines = append(lines, style.Render("  "+marker+clipped(compactProjectPath(clean(path), width-5), width-5)))
-	}
-	if extra := len(d.pathOrder) - count; extra > 0 && len(lines) < limit {
-		lines = append(lines, p.dashboardLabel.Render(clipped("  "+m.trf("+%d more in Preview", extra), width-1)))
-	}
-	return lines
-}
-
-// Wrap one project at a time so a group with thousands of projects never
-// requires formatting the entire selection on each animation frame.
-func (m model) pathBlock(key domain.Key, width int) []string {
-	p := m.settings.palette
-	r := m.row(key)
-	var lines []string
-	appendText := func(text string, render func(...string) string) {
-		for _, part := range strings.Split(ansi.Hardwrap(clean(text), max(1, width-4), true), "\n") {
-			lines = append(lines, render("  "+part))
+	d := &placementDialog{roots: roots, canKeep: !clone}
+	d.options = app.Placement{Clone: clone, KeepAssigned: clone, Space: roots[0].Name}
+	for _, w := range roots {
+		if w.Default {
+			d.options.Space = w.Name
 		}
 	}
-	if r == nil {
-		appendText(key.String(), p.dashboardLabel.Render)
-	} else {
-		appendText(r.SourceName()+" · "+r.NamespacePath, p.dashboardLabel.Render)
+	var editable, assigned []domain.Key
+	for _, k := range keys {
+		r := m.row(k)
+		if app.PlacementSkip(r, clone) != "" {
+			continue
+		}
+		if r.Assignment == nil {
+			d.canKeep = false
+		} else if clone {
+			d.assigned = true
+			assigned = append(assigned, k)
+			continue
+		}
+		editable = append(editable, k)
 	}
-	path, err := m.destination(r)
-	if err != nil {
-		appendText("! "+err.Error(), p.failure.Render)
-	} else {
-		if r.LocalPath != "" && r.LocalPath != path {
-			appendText(m.tr("Current path")+": "+r.LocalPath, p.menu.Render)
+	if !clone && d.canKeep && len(editable) > 0 {
+		d.options.Space = m.row(editable[0]).Workspace()
+		d.options.KeepRelative = true
+	}
+	if clone && len(editable) == 0 && d.assigned {
+		d.options.Space = m.row(assigned[0]).Workspace()
+		d.allAssigned = true
+		editable = assigned
+	}
+	draft := m.placementDraft
+	m.placementDraft = nil
+	if draft != nil && draft.options.Clone == clone && slices.Equal(draft.keys, keys) && slices.Equal(draft.roots, roots) {
+		d.options = draft.options
+		d.tab, d.index = draft.tab, draft.index
+		if clone && !d.allAssigned && !d.options.KeepAssigned {
+			editable = append(editable, assigned...)
 		}
-		if issue := m.dialog.pathIssues[key]; issue != "" {
-			appendText("! "+issue, p.failure.Render)
-		}
-		if r.LocalPath == path {
-			appendText("= "+path+" · "+m.tr("unchanged"), p.body.Render)
+	}
+	d.prefixes = m.commonRoots(editable)
+	switch {
+	case d.options.Custom:
+		d.choice = d.customIndex()
+	case d.options.Prefix != "":
+		if i := slices.Index(d.prefixes, d.options.Prefix); i >= 0 {
+			d.choice = d.customIndex() + 1 + i
 		} else {
-			appendText("→ "+path, p.body.Render)
+			d.choose(0)
 		}
+	case !d.options.KeepRelative && d.canKeep:
+		d.choice = 1
+	case !d.canKeep:
+		d.options.KeepRelative = false
 	}
-	return lines
+	if len(roots) == 1 {
+		d.focus = focusPath
+	}
+	m.dialog = &dialog{kind: "placement", placement: d, keys: keys}
+	return m.checkPlacement(false)
 }
 
-func (m model) renderPaths(width, height int) []string {
-	d := m.dialog
-	var lines []string
-	for i, k := range d.pathOrder[d.pathIndex:] {
-		block := m.pathBlock(k, width)
-		if i == 0 {
-			block = block[min(d.pathLine, len(block)-1):]
-		}
-		lines = append(lines, block...)
-		if len(lines) >= height {
-			break
-		}
+func (d *placementDialog) stop() {
+	if d.cancel != nil {
+		d.cancel()
+		d.cancel = nil
 	}
-	return lines[:min(height, len(lines))]
 }
 
-// Anchor the viewport by project and wrapped line, independently of the
-// option cursor. Page navigation only visits projects on the affected page.
-func (m *model) scrollPaths(key string) {
-	d := m.dialog
-	keys := d.pathOrder
-	height, width := m.modalHeight(), m.geometry().catalogWidth-2
-	size := func(i int) int { return len(m.pathBlock(keys[i], width)) }
-	back := func(n int) {
-		for n > d.pathLine && d.pathIndex > 0 {
-			n -= d.pathLine + 1
-			d.pathIndex--
-			d.pathLine = size(d.pathIndex) - 1
+// Only the newest request can update the dialog. Commands capture immutable
+// inputs so neither filesystem latency nor a burst of keystrokes blocks input.
+func (m *model) checkPlacement(submit bool) tea.Cmd {
+	d := m.dialog.placement
+	d.stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	d.generation++
+	d.checking, d.locked = true, submit
+	d.note = ""
+	msg := placementMsg{owner: d, generation: d.generation, submit: submit}
+	s, keys, o, shown, core := m.snapshot, m.dialog.keys, d.options, d.review, m.core
+	if submit {
+		for _, item := range shown.Items {
+			if item.Skip == "" && item.Conflict == "" && !m.selected[item.Key] {
+				d.stop()
+				d.checking, d.locked = false, false
+				d.note = m.tr("No longer selected")
+				return nil
+			}
 		}
-		d.pathLine = max(0, d.pathLine-n)
 	}
+	return func() tea.Msg {
+		defer cancel()
+		if submit {
+			msg.review, msg.submitted, msg.err = core.SubmitPlacement(ctx, keys, o, shown)
+		} else {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(45 * time.Millisecond):
+			}
+			msg.review, msg.err = app.ReviewPlacement(ctx, s, keys, o)
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		return msg
+	}
+}
+
+func (m *model) receivePlacement(msg placementMsg) tea.Cmd {
+	d := msg.owner
+	if m.dialog == nil || m.dialog.placement != d || d.generation != msg.generation {
+		return nil
+	}
+	d.checking, d.locked = false, false
+	if msg.submitted {
+		var done []domain.Key
+		for _, item := range msg.review.Items {
+			if item.Skip == "" && item.Conflict == "" {
+				done = append(done, item.Key)
+			}
+		}
+		m.dialog = nil
+		m.clearSubmitted(done)
+		m.notify(m.tr("Changes queued"), false)
+		m.refreshVersion++
+		return m.read(m.view == "logs")
+	}
+	if msg.err != nil {
+		d.note = msg.err.Error()
+		d.ready = 0
+		return nil
+	}
+	if msg.submit {
+		d.note = m.tr("Targets changed. Review again.")
+		d.focus = focusPreview
+	}
+	d.setReview(msg.review)
+	return nil
+}
+
+func (d *placementDialog) rootIndex() int {
+	return max(0, slices.IndexFunc(d.roots, func(w config.Workspace) bool { return w.Name == d.options.Space }))
+}
+
+func (d *placementDialog) customIndex() int {
+	if d.canKeep {
+		return 2
+	}
+	return 1
+}
+
+func (d *placementDialog) choose(i int) {
+	d.choice = i
+	d.options.KeepRelative = d.canKeep && i == 0
+	d.options.Custom = i == d.customIndex()
+	d.options.Prefix = ""
+	if i > d.customIndex() {
+		d.options.Prefix = d.prefixes[i-d.customIndex()-1]
+	}
+	d.index = 0
+}
+
+func (m *model) selectPlacement(focus, idx int) tea.Cmd {
+	d := m.dialog.placement
+	d.focus = focus
+	if (focus == focusPath || focus == focusWorkspace) && d.allAssigned {
+		d.options.KeepAssigned = false
+	}
+	switch focus {
+	case focusWorkspace:
+		d.options.Space = d.roots[idx].Name
+	case focusPath:
+		d.choose(idx)
+	case focusPreview:
+		d.index = idx
+		return nil
+	case focusSubmit:
+		d.cancelButton = idx == 1
+		return nil
+	}
+	return m.checkPlacement(false)
+}
+
+func (m *model) placementKey(msg tea.KeyMsg) tea.Cmd {
+	d := m.dialog.placement
+	if d.locked {
+		return nil
+	}
+	if d.edit != "" {
+		return m.placementEdit(msg)
+	}
+	key := msg.String()
 	switch key {
-	case "g", "home":
-		d.pathIndex, d.pathLine = 0, 0
-	case "G", "end":
-		d.pathIndex = len(keys) - 1
-		d.pathLine = size(d.pathIndex) - 1
-		back(height - 1)
-	case "up", "k":
-		back(1)
-	case "pgup":
-		back(height)
-	case "down", "j", "pgdown":
-		n := 1
-		if key == "pgdown" {
-			n = height
+	case "esc":
+		m.closePlacement()
+	case "[", "]":
+		d.focus = focusPreview
+		d.tab = adjacentTab(d.tab, 3, key)
+		d.index = 0
+	case "tab", "shift+tab":
+		d.focus = adjacentTab(d.focus, 4, key)
+		if d.focus == focusWorkspace && len(d.roots) == 1 {
+			d.focus = adjacentTab(d.focus, 4, key)
 		}
-		d.pathLine += n
-		for d.pathIndex < len(keys)-1 {
-			lines := size(d.pathIndex)
-			if d.pathLine < lines {
-				break
+	case "e":
+		return m.editPlacement("path")
+	case "n":
+		return m.editPlacement("name")
+	case "r":
+		return m.checkPlacement(false)
+	case "K":
+		if d.assigned {
+			return m.toggleAssigned()
+		}
+		return m.movePlacement(key)
+	case "left", "right":
+		if d.focus == focusSubmit {
+			d.cancelButton = !d.cancelButton
+		}
+	case "enter", " ":
+		switch d.focus {
+		case focusSubmit:
+			if d.cancelButton {
+				m.closePlacement()
+				return nil
 			}
-			d.pathLine -= lines
-			d.pathIndex++
+			if d.checking {
+				return nil
+			}
+			if d.ready == 0 {
+				d.focus = focusPreview
+				d.tab = 1
+				if len(d.conflicts) == 0 {
+					d.tab = 2
+				}
+				d.index = 0
+				return nil
+			}
+			if key == "enter" {
+				return m.checkPlacement(true)
+			}
+		case focusPath:
+			if d.options.Custom && (key == " " || d.options.Path == "") {
+				return m.editPlacement("path")
+			}
+			if key == "enter" {
+				d.focus = focusSubmit
+			}
+		case focusWorkspace:
+			if key == "enter" {
+				d.focus = focusPath
+			}
+		case focusPreview:
+			d.focus = focusSubmit
 		}
-		if d.pathIndex == len(keys)-1 {
-			d.pathLine = min(d.pathLine, size(d.pathIndex)-1)
-		}
-		back(height - len(m.renderPaths(width, height)))
+	default:
+		return m.movePlacement(key)
 	}
+	return nil
 }
 
-func (m *model) rootMouse(msg tea.MouseMsg) {
-	g, d := m.geometry(), m.dialog
-	if msg.Action != tea.MouseActionPress || msg.Y < 0 || msg.Y >= g.catalogHeight-1 || msg.X < 1 || msg.X >= g.catalogWidth-1 {
-		return
-	}
-	switch msg.Button {
-	case tea.MouseButtonWheelUp:
-		m.dialogKey("up")
-	case tea.MouseButtonWheelDown:
-		m.dialogKey("down")
-	case tea.MouseButtonLeft:
-		if msg.Y == 0 {
-			title, start := m.rootTabs(g.catalogWidth - 3)
-			if msg.X <= ansi.StringWidth(title) {
-				d.pathPreview = msg.X >= start
-			}
-		} else if !d.pathPreview {
-			if msg.X < 3 || msg.X > m.rootBoxWidth(g.catalogWidth-2) {
-				return
-			}
-			layout := m.rootLayout(g.catalogWidth-2, m.modalHeight())
-			i := msg.Y - 1
-			if i >= d.fixedOptions() {
-				start := d.fixedOptions() + 2
-				if msg.Y < start || msg.Y >= start+layout.count {
-					return
-				}
-				i = layout.first + msg.Y - start
-			}
-			if i != d.cursor {
-				d.cursor, d.pathIndex, d.pathLine = i, 0, 0
-				m.refreshPathIssues()
-			}
+func (m *model) toggleAssigned() tea.Cmd {
+	d := m.dialog.placement
+	d.options.KeepAssigned = !d.options.KeepAssigned
+	var keys []domain.Key
+	for _, key := range m.dialog.keys {
+		r := m.row(key)
+		if app.PlacementSkip(r, true) == "" && (d.allAssigned || !d.options.KeepAssigned || r.Assignment == nil) {
+			keys = append(keys, key)
 		}
 	}
+	d.prefixes = m.commonRoots(keys)
+	if d.options.Prefix != "" {
+		i := slices.Index(d.prefixes, d.options.Prefix)
+		if i < 0 {
+			d.choose(0)
+		} else {
+			d.choose(d.customIndex() + 1 + i)
+		}
+	}
+	return m.checkPlacement(false)
+}
+
+func (m *model) movePlacement(key string) tea.Cmd {
+	d := m.dialog.placement
+	var i, n int
+	switch d.focus {
+	case focusWorkspace:
+		i, n = d.rootIndex(), len(d.roots)
+	case focusPath:
+		i, n = d.choice, d.customIndex()+1+len(d.prefixes)
+	case focusPreview:
+		i, n = d.index, len(d.lines())
+	default:
+		return nil
+	}
+	if n == 0 {
+		return nil
+	}
+	next := moveOffset(key, i, n, 1)
+	if key == "pgup" || key == "pgdown" {
+		step := max(1, m.placementLayout().previewH-3)
+		if key == "pgup" {
+			step = -step
+		}
+		next = max(0, min(i+step, n-1))
+	}
+	if next == i {
+		return nil
+	}
+	return m.selectPlacement(d.focus, next)
+}
+
+func (m *model) editPlacement(field string) tea.Cmd {
+	d := m.dialog.placement
+	d.edit, d.note = field, ""
+	d.matches = nil
+	d.completion++
+	d.input = textinput.New()
+	d.input.Prompt = ""
+	d.input.CharLimit = 1024
+	d.input.Width = max(5, m.width-12)
+	if field == "path" {
+		d.beforeEdit, d.beforeChoice = d.options, d.choice
+		if d.allAssigned {
+			d.options.KeepAssigned = false
+		}
+		d.focus = focusPath
+		d.choose(d.customIndex())
+		d.input.SetValue(d.options.Path)
+		d.input.CursorEnd()
+		return tea.Batch(d.input.Focus(), m.checkPlacement(false))
+	}
+	return d.input.Focus()
+}
+
+func (m *model) placementEdit(msg tea.KeyMsg) tea.Cmd {
+	d := m.dialog.placement
+	switch msg.String() {
+	case "esc":
+		if d.edit == "path" {
+			d.options, d.choice = d.beforeEdit, d.beforeChoice
+		}
+		d.edit = ""
+		d.completion++
+		return m.checkPlacement(false)
+	case "tab", "shift+tab":
+		if d.edit != "path" {
+			return nil
+		}
+		if len(d.matches) > 0 {
+			d.match = adjacentTab(d.match, len(d.matches), msg.String())
+			return m.acceptDirectory()
+		}
+		d.completion++
+		version, root, value := d.completion, d.roots[d.rootIndex()].Path, d.input.Value()
+		return func() tea.Msg {
+			matches, err := workspace.CompleteDirectory(root, value)
+			return directoryMsg{owner: d, version: version, matches: matches, err: err}
+		}
+	case "enter":
+		value := d.input.Value()
+		if strings.TrimSpace(value) == "" {
+			d.note = m.tr("Enter a value")
+			return nil
+		}
+		switch d.edit {
+		case "name":
+			d.newName = value
+			return m.editPlacement("root")
+		case "root":
+			d.stop()
+			d.generation++
+			d.checking = false
+			d.locked = true
+			core, name := m.core, d.newName
+			return func() tea.Msg {
+				err := core.CreateWorkspace(name, value)
+				return directoryMsg{owner: d, created: name, roots: core.Workspaces(), err: err}
+			}
+		default:
+			d.options.Path = value
+			d.edit = ""
+			d.completion++
+			return m.checkPlacement(false)
+		}
+	}
+	previous := d.input.Value()
+	var cmd tea.Cmd
+	d.input, cmd = d.input.Update(msg)
+	if previous == d.input.Value() {
+		return cmd
+	}
+	d.note = ""
+	d.matches = nil
+	d.completion++
+	if d.edit == "path" {
+		d.options.Path = d.input.Value()
+		return tea.Batch(cmd, m.checkPlacement(false))
+	}
+	return cmd
+}
+
+func (m *model) acceptDirectory() tea.Cmd {
+	d := m.dialog.placement
+	d.input.SetValue(d.matches[d.match])
+	d.input.CursorEnd()
+	d.options.Path = d.input.Value()
+	return m.checkPlacement(false)
+}
+
+func (m *model) receiveDirectory(msg directoryMsg) tea.Cmd {
+	if m.dialog == nil || m.dialog.placement != msg.owner {
+		return nil
+	}
+	d := msg.owner
+	if msg.created != "" {
+		d.locked = false
+		if msg.err != nil {
+			d.note = msg.err.Error()
+			return nil
+		}
+		d.roots = msg.roots
+		d.edit = ""
+		d.options.Space = msg.created
+		if d.allAssigned {
+			d.options.KeepAssigned = false
+		}
+		d.focus = focusPath
+		m.snapshot.Workspaces = msg.roots
+		m.refreshVersion++
+		return tea.Batch(m.checkPlacement(false), m.read(m.view == "logs"))
+	}
+	if msg.version != d.completion {
+		return nil
+	}
+	if msg.err != nil {
+		d.note = msg.err.Error()
+		return nil
+	}
+	if len(msg.matches) == 0 {
+		d.note = m.tr("No matching directories")
+		return nil
+	}
+	d.matches = msg.matches
+	d.match = 0
+	return m.acceptDirectory()
 }

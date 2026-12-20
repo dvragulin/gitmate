@@ -29,6 +29,10 @@ func TestExplicitProjectSelection(t *testing.T) {
 	}
 	m := demoCatalog(2)
 	pressKey(m, tea.KeySpace)
+	if m.current().row.ProjectID != 1 {
+		t.Fatal("selection moved the cursor")
+	}
+	typeKey(m, "j")
 	typeKey(m, "p")
 	if m.dialog == nil || len(m.dialog.keys) != 1 || m.dialog.keys[0].ProjectID != 1 || m.current().row.ProjectID != 2 {
 		t.Fatal("pull followed cursor instead of selection")
@@ -43,7 +47,7 @@ func TestExplicitProjectSelection(t *testing.T) {
 	typeKey(m, "j")
 	pressKey(m, tea.KeySpace)
 	typeKey(m, "c")
-	if m.dialog == nil || m.dialog.kind != "assign-space" || len(m.dialog.keys) != 1 {
+	if m.dialog == nil || m.dialog.kind != "placement" || len(m.dialog.keys) != 1 {
 		t.Fatal("selected clone did not advance")
 	}
 }

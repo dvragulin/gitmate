@@ -72,7 +72,7 @@ func Open(cfg config.Config, paths config.Paths) (*Workspace, error) {
 		a.Workspace = roots[i].Name
 		if !config.ValidInstance(a.Instance) || a.ProjectID == 0 || (a.ProjectID < 0 && (a.Instance != "local" || a.LocalOnly != (a.Origin == ""))) ||
 			!config.ValidSegment(a.Workspace) || !validRelative(a.RelativePath) ||
-			(a.NamespaceRoot != "" && !validRelative(a.NamespaceRoot)) {
+			(a.NamespaceRoot != "" && !validRelative(a.NamespaceRoot)) || (a.ProjectPath != "" && !validRelative(a.ProjectPath)) {
 			return nil, fmt.Errorf("invalid assignment %s", a.Key)
 		}
 		if _, ok := w.items[a.Key]; ok {
@@ -220,6 +220,7 @@ type Change struct {
 type Plan struct {
 	OperationID     int64
 	Kind, Workspace string
+	RequireVacant   bool `yaml:"require_vacant,omitempty"`
 	Changes         []Change
 }
 
@@ -263,16 +264,16 @@ func (w *Workspace) checkPlan(plan Plan) (Plan, error) {
 		if change.Before.RelativePath != "" {
 			change.From = w.Path(change.Before)
 		}
-		if change.From != change.To {
-			if change.From != "" && collision(change.From, change.To) {
+		if change.From != change.To || plan.RequireVacant {
+			if change.From != "" && change.From != change.To && collision(change.From, change.To) {
 				return Plan{}, fmt.Errorf("source and destination paths conflict: %s → %s", change.From, change.To)
 			}
 			if exists, err := w.checkPath(change.To); err != nil {
 				return Plan{}, err
-			} else if exists && change.From != "" {
+			} else if exists && (change.From != "" || plan.RequireVacant) {
 				return Plan{}, fmt.Errorf("destination directory already exists: %s", change.To)
 			}
-			if change.From != "" {
+			if change.From != "" && change.From != change.To {
 				present, err := w.checkPath(change.From)
 				if err != nil {
 					return Plan{}, err
@@ -325,6 +326,9 @@ func (w *Workspace) Commit(ctx context.Context, plan Plan, validate ValidateRepo
 			change.ID, err = directoryID(change.From)
 			if err != nil {
 				return err
+			}
+			if prior := plan.Changes[i].ID; prior != (identity{}) && change.ID != prior {
+				return fmt.Errorf("source directory changed: %s", change.From)
 			}
 			if err := validate(change.From, change.Before, true); err != nil {
 				return err

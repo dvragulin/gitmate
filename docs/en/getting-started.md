@@ -103,10 +103,10 @@ gitmate
 
 ## Cloning a repository
 
-1. Press `/`, type part of a name and press `Enter`. Select a repository with `Space`. The cursor may move to the next row. Check the selection count.
-2. Press `c`. If the project has no assignment, choose a workspace and press `Enter`.
-3. Keep the full path or choose a prefix to remove with `↑` and `↓`. Press `]` to inspect the destination, then `[` to return.
-4. Review the paths and confirm. Follow the job in **[4] Progress**.
+1. Press `/`, type part of a name and press `Enter`. Select a repository with `Space`. The cursor stays on that row.
+2. Press `c`. If several workspaces are configured, select one with `↑` or `↓` and press `Enter`.
+3. Choose a path layout or press `e` to enter a relative path. The destination tree updates as you make changes. Use `Tab` to move between sections.
+4. Check the destination. Press `Enter` on the **Clone** button or click it. Follow the job in **[4] Progress**.
 5. Click **Local** or type `:local` and press `Enter`. Focus the checkout and press `e` to open it in your editor.
 
 [Workspace and paths](workspace.md) · [Keyboard shortcuts](keyboard-shortcuts.md) · [Troubleshooting](troubleshooting.md)

@@ -181,10 +181,6 @@ func (m model) panelTitle(title string) string {
 
 func (m model) catalogTitle(width int) string {
 	if m.dialog != nil && m.dialog.kind != "" && !m.dialog.centered() && m.mode == "" {
-		if m.dialog.kind == "assign-root" {
-			title, _ := m.rootTabs(width)
-			return title
-		}
 		return m.panelTitle(m.tr(clean(m.dialog.title)))
 	}
 	if !hasProjects(m.view) {
@@ -791,9 +787,6 @@ func (m model) modalHeight() int { return max(1, m.geometry().catalogHeight-2) }
 
 func (m *model) wrappedDialogLines() []string {
 	lines := m.dialogLines()
-	if len(m.dialog.options) > 0 {
-		return lines
-	}
 	var result []string
 	for _, line := range lines {
 		result = append(result, strings.Split(ansi.Hardwrap(clean(line), max(1, m.geometry().catalogWidth-5), true), "\n")...)
@@ -801,32 +794,14 @@ func (m *model) wrappedDialogLines() []string {
 	return result
 }
 
-func (d *dialog) optionOffset(height int) int {
-	offset := min(d.offset, max(0, len(d.options)-height))
-	return max(0, min(offset, d.cursor), d.cursor-height+1)
-}
-
 func (m model) renderDialog(width, height int) []string {
 	p := m.settings.palette
 	d := m.dialog
-	if d.kind == "assign-root" {
-		if d.pathPreview {
-			return m.renderPaths(width, height)
-		}
-		return m.renderRootChoices(width, height)
-	}
 	content := m.wrappedDialogLines()
 	offset := min(d.offset, max(0, len(content)-height))
-	if len(d.options) > 0 {
-		offset = d.optionOffset(height)
-	}
 	var lines []string
 	for i := offset; i < min(offset+height, len(content)); i++ {
-		prefix, style := "  ", p.body
-		if len(d.options) > 0 && i == d.cursor {
-			prefix, style = "› ", p.cursor
-		}
-		lines = append(lines, style.Render(pad(prefix+content[i], width)))
+		lines = append(lines, p.body.Render(pad("  "+content[i], width)))
 	}
 	return lines
 }
@@ -837,6 +812,9 @@ func (m model) footer() []string {
 
 // Keep the fast path short. The command palette still lists every action.
 func (m model) footerActions() []shortcut {
+	if m.dialog != nil && m.dialog.placement != nil {
+		return m.placementHints()
+	}
 	if m.popup != nil && m.mode == "" && m.popup.view == "" && settingPages[m.popup.page].fields == nil {
 		return []shortcut{{"[ ]", "tab"}, {"↑/↓", "scroll"}, {"Esc", "back"}, {"Ctrl+S", "save"}}
 	}
@@ -1032,11 +1010,8 @@ func (m model) contextActions() []shortcut {
 	}
 	if d := m.dialog; d != nil {
 		switch d.kind {
-		case "assign-root":
-			if d.pathPreview {
-				return []shortcut{{"[ ]", "tab"}, {"↑/↓", "scroll"}, {"Enter", "continue"}, {"Esc", "cancel"}}
-			}
-			return []shortcut{{"↑/↓", "select"}, {"[ ]", "preview"}, {"Enter", "continue"}, {"Esc", "cancel"}}
+		case "placement":
+			return m.placementHints()
 		case "branches":
 			if d.gitAction == "upstream" {
 				return []shortcut{{"/", "search"}, {"Enter", "continue"}, {"Esc", "cancel"}}

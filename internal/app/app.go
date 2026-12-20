@@ -634,6 +634,8 @@ func (a *App) Pull(keys []domain.Key) error {
 	})
 }
 
+func (a *App) Workspaces() []config.Workspace { return a.workspace.Roots() }
+
 func (a *App) WorkspaceRoot() string { return a.workspace.Root() }
 
 func (a *App) UI() config.UI { return a.cfg.UI }

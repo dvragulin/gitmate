@@ -24,6 +24,7 @@ func TestDeleteConfirmation(t *testing.T) {
 	plan := app.CheckoutDeletion{DeleteTarget: workspace.DeleteTarget{Assignment: domain.Assignment{Key: first.Key}, Path: first.LocalPath}, Status: domain.GitStatus{Branch: "main", Dirty: true, Changed: 2, Untracked: 1, Upstream: "origin/main", Ahead: 3}}
 	plan.ID.Inode = 1
 	pressKey(m, tea.KeySpace)
+	m.move(1)
 	pressKey(m, tea.KeySpace)
 	start := func() deleteReviewMsg {
 		t.Helper()

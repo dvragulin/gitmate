@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"gitmate/internal/app"
 	"gitmate/internal/domain"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -30,7 +31,10 @@ func batchReason(kind string, r *domain.Row) string {
 	if kind == "hide" || kind == "restore" {
 		return ""
 	}
-	if r.WorkspaceOffline && kind != "clone" {
+	if kind == "clone" {
+		return app.PlacementSkip(r, true)
+	}
+	if r.WorkspaceOffline {
 		return "Offline"
 	}
 	if (kind == "fetch" || kind == "sync" || kind == "pull") && r.Assignment != nil && (r.Assignment.LocalOnly || strings.HasPrefix(r.Assignment.Origin, "digest/")) {
@@ -41,15 +45,6 @@ func batchReason(kind string, r *domain.Row) string {
 	}
 	if r.Operation != nil && activeJob(*r.Operation) {
 		return "Operation in progress"
-	}
-	if kind == "clone" {
-		if r.Repo.Present {
-			return "Already cloned"
-		}
-		if r.Repo.StatusError != "" {
-			return "Checkout error"
-		}
-		return ""
 	}
 	if !r.Repo.Present {
 		return "No local checkout"
@@ -99,12 +94,6 @@ func (m model) reviewBatch(kind string, keys []domain.Key) *batchReview {
 		}
 		b.ready = append(b.ready, k)
 		switch kind {
-		case "clone":
-			if r.Assignment == nil {
-				name += " → " + m.tr("Choose workspace")
-			} else {
-				name += " → " + r.LocalPath
-			}
 		case "pull":
 			g := r.Repo.Git
 			name += fmt.Sprintf("  %s → %s  ↓%d", g.Branch, g.Upstream, g.Behind)
@@ -127,24 +116,6 @@ func (m model) reviewBatch(kind string, keys []domain.Key) *batchReview {
 
 func (m *model) startBatch(kind string, keys []domain.Key) {
 	m.dialog = &dialog{kind: "batch", title: m.tr(operationName(kind)), keys: keys, gitAction: kind, batch: m.reviewBatch(kind, keys)}
-}
-
-func (m *model) cloneTargets(keys []domain.Key, confirmed bool) tea.Cmd {
-	var unassigned []domain.Key
-	for _, k := range keys {
-		if row := m.row(k); row != nil && row.Assignment == nil {
-			unassigned = append(unassigned, k)
-		}
-	}
-	if len(unassigned) > 0 {
-		m.assign(unassigned, keys)
-		return nil
-	}
-	if confirmed {
-		return m.submitGit("clone", keys)
-	}
-	m.confirmProjects("clone", keys)
-	return nil
 }
 
 func (m *model) batchKey(key string) tea.Cmd {
@@ -193,8 +164,6 @@ func (m *model) batchKey(key string) tea.Cmd {
 		switch d.gitAction {
 		case "hide", "restore":
 			return m.changeProjects(fresh.ready, d.gitAction == "hide")
-		case "clone":
-			return m.cloneTargets(fresh.ready, true)
 		default:
 			return m.submitGit(d.gitAction, fresh.ready)
 		}
