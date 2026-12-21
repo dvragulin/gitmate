@@ -1,6 +1,6 @@
 # Рабочие области и локальные копии
 
-[GitMate](../../README.ru.md) · [English](../en/workspace.md) · **Русский**
+[GitMate](../../README.ru.md) · [English](../en/guides/manage-workspaces.md) · **Русский**
 
 ## Выбор рабочей области
 

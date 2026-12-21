@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"sync"
 	"time"
 
 	"gitmate/internal/domain"
+	"gitmate/internal/git"
 	"gitmate/internal/scheduler"
 	"gitmate/internal/workspace"
 )
@@ -90,6 +92,30 @@ func (a *App) PlanDelete(ctx context.Context, keys []domain.Key, progress func(i
 	return plans, nil
 }
 
+// A managed checkout may outlive catalog.db. Preserve its known server ID
+// before removing the assignment, without inventing projects for scanned paths.
+func (a *App) preserveRemote(ctx context.Context, item domain.Assignment) error {
+	if item.ProjectID <= 0 {
+		return nil
+	}
+	if current, ok := a.workspace.Get(item.Key); !ok || current != item {
+		return errors.New("checkout changed since confirmation")
+	}
+	if _, ok := a.instance(item.Instance); !ok {
+		return nil
+	}
+	p := assignedProject(item)
+	p.Name = path.Base(p.NamespacePath)
+	p.Path = p.Name
+	switch {
+	case git.ValidateURL(item.Origin, "ssh") == nil:
+		p.SSH = item.Origin
+	case git.ValidateURL(item.Origin, "https") == nil:
+		p.HTTP = item.Origin
+	}
+	return a.store.PreserveProject(ctx, p)
+}
+
 // DeleteCheckouts accepts only the targets previously shown in the confirmation.
 // Queue separately so a failure and its path are visible per project in Progress.
 func (a *App) DeleteCheckouts(plans []CheckoutDeletion) error {
@@ -101,6 +127,9 @@ func (a *App) DeleteCheckouts(plans []CheckoutDeletion) error {
 			kind = "forget"
 		}
 		err := a.queueRepo(scheduler.Workspace, kind, key, true, true, func(ctx context.Context, id int64) error {
+			if err := a.preserveRemote(ctx, plan.Assignment); err != nil {
+				return err
+			}
 			err := a.workspace.DeleteCheckout(ctx, plan.DeleteTarget, id, func() error {
 				current, err := a.inspectDeletion(ctx, key)
 				if err != nil {
@@ -115,6 +144,7 @@ func (a *App) DeleteCheckouts(plans []CheckoutDeletion) error {
 				a.refresh(key)
 				return err
 			}
+			defer a.notifyAssignmentChange()
 			save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
 			return a.store.DeleteRepo(save, key)

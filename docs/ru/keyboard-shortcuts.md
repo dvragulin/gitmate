@@ -1,6 +1,6 @@
 # Горячие клавиши
 
-[GitMate](../../README.ru.md) · [English](../en/keyboard-shortcuts.md) · **Русский**
+[GitMate](../../README.ru.md) · [English](../en/reference/keyboard-shortcuts.md) · **Русский**
 
 Клавиша `?` открывает справку с поиском. Команды зависят от активной панели и регистра клавиш. Пробел в записи `a m` обозначает последовательное нажатие `a` и `m`.
 

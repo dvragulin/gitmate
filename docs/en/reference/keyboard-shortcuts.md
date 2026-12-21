@@ -1,8 +1,8 @@
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Reference](../README.md#reference) · [Русский](../../ru/keyboard-shortcuts.md)
+
 # Keyboard shortcuts
 
-[GitMate](../../README.md) · **English** · [Русский](../ru/keyboard-shortcuts.md)
-
-Press `?` for searchable help. Keys are case-sensitive. `a m` means press `a` and then `m`. Actions depend on the focused panel. [Command reference](search.md) · [Configure shortcuts](appearance.md)
+Press `?` for searchable help. Keys are case-sensitive. `a m` means press `a` and then `m`. Actions depend on the focused panel. [Command reference](commands.md) · [Configure shortcuts](../configuration/keybindings.md)
 
 In `a`, press `/` to filter actions by name. `Esc` clears the filter, then closes the dialog. Click a row to move the cursor and press `Enter` to choose the action. A fraction shows how many selected repositories are eligible.
 
@@ -53,9 +53,10 @@ In `a`, press `/` to filter actions by name. `Esc` clears the filter, then close
 | Key | Action |
 | --- | --- |
 | `r` | Refresh the server catalog and Starred from panel 1 |
-| `m` | Assign a destination or [move selected checkouts](workspace.md#moving-checkouts) |
-| `c` | [Clone selected projects](workspace.md#moving-checkouts) and review paths |
-| `F` / `p` | Fetch origin refs, review and confirm a fast-forward Pull |
+| `m` | Assign a destination or [move selected checkouts](../guides/move-repositories.md) |
+| `c` | [Clone selected projects](../guides/clone-repositories.md) and review paths |
+| `F` | Fetch remote-tracking references from origin |
+| `p` | Review and confirm a fast-forward Pull |
 | `d` | Review permanent local deletion or forget a missing checkout |
 | `a` / `Ctrl+K` | Open repository actions or search context actions |
 | `a m` / `a b` | Return to the default branch or switch to another branch |

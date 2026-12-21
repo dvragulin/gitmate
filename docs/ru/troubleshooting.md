@@ -1,6 +1,6 @@
 # Решение проблем
 
-[GitMate](../../README.ru.md) · [English](../en/troubleshooting.md) · **Русский**
+[GitMate](../../README.ru.md) · [English](../en/troubleshooting/README.md) · **Русский**
 
 ## Каталог пуст или проект отсутствует
 

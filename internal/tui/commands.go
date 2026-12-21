@@ -15,7 +15,7 @@ type commandGroup struct {
 
 var commands = []commandGroup{
 	{"Catalog", []commandItem{
-		{"projects", "Projects without stars"}, {"local", "Local checkouts"}, {"remote", "Remote only"}, {"starred", "Projects you starred on GitHub or GitLab"},
+		{"projects", "Main project catalog"}, {"local", "Local checkouts"}, {"remote", "Remote only"}, {"starred", "Projects you starred on GitHub or GitLab"},
 		{"issues", "Repository issues"}, {"dirty", "Local changes"}, {"outdated", "Behind upstream"}, {"unassigned", "Unassigned"},
 		{"hidden", "Manually hidden projects"}, {"selected", "Selected projects"},
 	}},

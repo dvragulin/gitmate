@@ -191,3 +191,102 @@ func TestForgetMissingCheckout(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteKeepsServerProjectBeforeDiscovery(t *testing.T) {
+	for _, mode := range []string{"managed before first refresh", "managed", "scanned", "two scanned copies", "starred"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			core, root, _ := newWorkspaceApp(t, false)
+			defer core.Close()
+			project := domain.Project{
+				Key:  domain.Key{Instance: "lab", ProjectID: 77},
+				Name: "Deploy Service", Path: "deploy", NamespacePath: "team/deploy",
+				HTTP: "https://example.test/team/deploy.git", DefaultBranch: "main",
+			}
+			if mode != "managed before first refresh" {
+				if err := core.store.ApplyDiscovery(ctx, "lab", []domain.Project{project}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "starred" {
+				if err := core.store.ApplyStarred(ctx, "lab", []domain.Project{project}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "scanned" || mode == "two scanned copies" {
+				makeLocal(t, filepath.Join(root, "first"), project.HTTP)
+				if mode == "two scanned copies" {
+					makeLocal(t, filepath.Join(root, "second"), project.HTTP)
+				}
+				if err := core.ScanWorkspace("dev"); err != nil {
+					t.Fatal(err)
+				}
+				waitForScans(t, core)
+			} else {
+				plan, err := core.workspace.Assign([]domain.Project{project}, "dev", "team", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				plan.Changes[0].After.Origin = project.HTTP
+				plan.Changes[0].After.Managed = true
+				if err := core.workspace.Commit(ctx, plan, nil); err != nil {
+					t.Fatal(err)
+				}
+				makeLocal(t, filepath.Join(root, "deploy"), project.HTTP)
+				if err := core.refreshNow(ctx, project.Key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := core.Snapshot()
+			expected := 1
+			if mode == "two scanned copies" {
+				expected = 2
+			}
+			if err != nil || len(s.Rows) != expected {
+				t.Fatal(err, s.Rows)
+			}
+			for remaining := len(s.Rows); remaining > 0; remaining-- {
+				key := s.Rows[0].Key
+				if !s.Rows[0].Repo.Present {
+					t.Fatalf("expected a local checkout: %+v", s.Rows[0])
+				}
+				plans, err := core.PlanDelete(ctx, []domain.Key{key}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := core.DeleteCheckouts(plans); err != nil {
+					t.Fatal(err)
+				}
+				s = wait(t, core, func(s Snapshot) bool { return completed(s, "delete", domain.Success, key) })
+				if len(s.Rows) != 1 || s.Rows[0].NamespacePath != project.NamespacePath || s.Rows[0].Multiple {
+					t.Fatalf("unexpected catalog after deletion: %+v", s.Rows)
+				}
+				select {
+				case <-core.assignmentChanges:
+				default:
+					t.Error("deletion did not notify the catalog")
+				}
+			}
+			r := s.Rows[0]
+			if r.Key != project.Key || r.Assignment != nil || r.LocalPath != "" || !r.Status("remote") || r.Starred != (mode == "starred") {
+				t.Fatalf("expected original server project without a checkout: %+v", r)
+			}
+			if mode == "managed before first refresh" {
+				if r.Available || r.HTTP != project.HTTP {
+					t.Fatalf("unexpected provisional project: %+v", r)
+				}
+				if err := core.store.ApplyDiscovery(ctx, "lab", []domain.Project{project}, nil); err != nil {
+					t.Fatal(err)
+				}
+				s, err = core.Snapshot()
+				if err != nil || len(s.Rows) != 1 {
+					t.Fatal(err, s.Rows)
+				}
+				r = s.Rows[0]
+			}
+			if r.Name != project.Name || r.DefaultBranch != project.DefaultBranch || !r.Available {
+				t.Fatalf("server metadata changed: %+v", r)
+			}
+		})
+	}
+}

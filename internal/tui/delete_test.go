@@ -95,3 +95,36 @@ func TestDeleteRemoteOnly(t *testing.T) {
 		t.Fatal("accepted remote-only selection")
 	}
 }
+
+func TestDeletingLastScannedCheckoutRestoresServerRow(t *testing.T) {
+	for _, tree := range []bool{false, true} {
+		m := demoCatalog(1)
+		project := m.snapshot.Rows[0].Project
+		row := &m.snapshot.Rows[0]
+		row.RemoteKey = project.Key
+		row.Key = domain.Key{Instance: "local", ProjectID: -1}
+		row.LocalPath = "/workspace/work/api"
+		row.Assignment = &domain.Assignment{Key: row.Key, Workspace: "work", RelativePath: "api"}
+		m.indexRows()
+		m.snapshot.RowsVersion = 1
+		m.switchView("local", "", tree, "")
+		if m.projectCount != 1 {
+			t.Fatal("expected a local checkout")
+		}
+
+		// Deletion changes the row key but does not refresh the source.
+		after := m.snapshot
+		after.RowsVersion++
+		after.Rows = []domain.Row{{Project: project}}
+		m.Update(snapshotMsg{state: after, refreshVersion: m.refreshVersion})
+		if m.projectCount != 0 || m.tabCounts["projects"] != 1 || m.tabCounts["remote"] != 1 {
+			t.Fatalf("tree=%t, unexpected counts: %v", tree, m.tabCounts)
+		}
+		m.selectTab("projects")
+		m.firstProject()
+		r := m.current().row
+		if m.projectCount != 1 || r == nil || r.Key != project.Key || !r.Status("remote") {
+			t.Fatalf("tree=%t, missing server row: %+v", tree, r)
+		}
+	}
+}

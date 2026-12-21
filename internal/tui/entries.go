@@ -119,7 +119,7 @@ func (m *model) projectScope(row domain.Row) bool { return m.scope(m.view, row) 
 func (m *model) scope(view string, row domain.Row) bool {
 	switch view {
 	case "projects":
-		return !row.Starred && !row.StarOnly
+		return !row.StarOnly
 	case "starred":
 		return row.Starred
 	case "selected":

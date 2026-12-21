@@ -5,46 +5,43 @@
 
 **English** · [Русский](README.ru.md)
 
-A TUI for discovering, cloning, organizing and synchronizing Git repositories across GitLab and GitHub.
+# GitMate
 
-[Get started](docs/en/getting-started.md) · [Keyboard shortcuts](docs/en/keyboard-shortcuts.md) · [Configuration](docs/en/configuration.md) · [MIT License](LICENSE)
+[![CI](https://github.com/dvragulin/gitmate/actions/workflows/ci.yml/badge.svg)](https://github.com/dvragulin/gitmate/actions/workflows/ci.yml)
+[Releases](https://github.com/dvragulin/gitmate/releases) · [Documentation](docs/en/README.md) · [Keyboard shortcuts](docs/en/reference/keyboard-shortcuts.md) · [MIT License](LICENSE)
 
 ## What is GitMate?
 
-GitMate lists repositories from local directories, GitLab instances and GitHub accounts in one catalog. Each local checkout has its own path, branch and Git status. You can select one or more repositories to clone, fetch or pull.
+GitMate is a terminal interface for discovering, cloning, organizing and synchronizing Git repositories across GitLab, GitHub and local workspaces.
 
-![Project tree and operations in the GitMate demo](.media/GitMate-demo.png)
+Browse projects by their server namespace or by their location on disk. Each local copy has its own branch and Git status. You can review changes across several repositories and run an operation on a selection.
 
-Run `gitmate demo` to explore a sample catalog. The demo uses synthetic projects, requires no tokens and runs no Git operations. It does not open your workspace or configuration. Press `q` to exit.
+![GitMate showing the project tree, checkout details and background operations](.media/GitMate-demo.png)
 
-The **Projects** tab shows the hierarchy on the server. The **Local** tab shows the directory structure on disk. In this example, the repository is in the `work` workspace and the `acme/platform` prefix is omitted from its local path.
+## Features
 
-```text
-Projects     gitlab/acme/platform/services/billing
-Local        ~/GIT/work/services/billing
-```
-
-A [workspace](docs/en/workspace.md) is a directory that contains repositories. GitMate scans only the workspaces you configure. If several checkouts of the same project appear together, **Projects** shows their paths next to the name. Use `:hidden` to find and restore hidden checkouts.
-
-Inspired by [Lazygit](https://github.com/jesseduffield/lazygit) and [K9s](https://github.com/derailed/k9s). ❤️
+- Connect [GitLab](docs/en/guides/connect-gitlab.md) and [GitHub](docs/en/guides/connect-github.md) sources and browse [starred repositories](docs/en/guides/starred-repositories.md).
+- [Find existing checkouts](docs/en/guides/discover-local-repositories.md) under one or more workspace roots.
+- Preview paths and resolve conflicts before you [clone](docs/en/guides/clone-repositories.md) or [move](docs/en/guides/move-repositories.md) repositories.
+- [Filter the catalog](docs/en/interface/search.md), [select a group](docs/en/interface/selection.md) and [update its branches](docs/en/guides/synchronize-repositories.md).
+- Configure [background tasks](docs/en/configuration/background-tasks.md), [themes](docs/en/configuration/themes.md) and [external tools](docs/en/configuration/external-tools.md).
 
 ## Installation
 
 ### Homebrew
 
-GitMate uses this repository as its tap. On macOS or Linux, add the tap once using the full Git URL. The cask is available after the first stable release. If [Casks](Casks) has no `gitmate.rb` yet, use the source build below.
-
 ```sh
 brew tap dvragulin/gitmate https://github.com/dvragulin/gitmate.git
 brew install --cask dvragulin/gitmate/gitmate
-gitmate --version
 ```
 
-To upgrade an existing installation, run `brew update` followed by `brew upgrade --cask dvragulin/gitmate/gitmate`.
+### Linux
+
+Download a Debian package, Arch Linux package or binary archive from [GitHub Releases](https://github.com/dvragulin/gitmate/releases). See [installation and upgrades](docs/en/getting-started/installation.md) for architectures, checksums and commands.
 
 ### Build from source
 
-Install Git, Make and Go 1.26.0 or later. Run the following in a terminal. The last line adds the compiled binary to your current shell's path.
+With Git, Make and Go 1.26.0 or later installed, run the following in a terminal.
 
 ```sh
 git clone https://github.com/dvragulin/gitmate.git
@@ -55,32 +52,28 @@ export PATH="$PWD/bin:$PATH"
 
 ## Quick start
 
+Explore a sample catalog without credentials or access to your repositories.
+
 ```sh
-gitmate init
+gitmate demo
 ```
 
-1. In the directory printed by `init`, open `config.yaml`. Set `workspaces` to the folders that contain your repositories. The default is `~/GIT`. See the [example with several workspaces](examples/workspaces.yaml).
-2. Run `gitmate check-config`, then `gitmate`. Open `:local` to see your existing checkouts. Local scanning works without API tokens.
-3. To browse remote projects, [configure GitLab or GitHub](docs/en/getting-started.md#connect-a-source), restart GitMate and press `r` in **[1]**. A new source waits 15 minutes by default before its first automatic refresh.
-4. Press `/`, enter a project name and press `Enter`. Select it with `Space`, press `c` and review the destination before confirming the clone.
-
-On the main screen, `?` opens the keyboard reference, `:` opens the command list and `q` exits GitMate. To change the interface language, open `:settings`, select **Language** and save with `Ctrl+S`.
-
-[Clone and Move](docs/en/workspace.md#moving-checkouts) show the workspace, path options and destination tree in one window. Use `e` to enter a custom path. For a batch, review conflicts and skipped projects before starting.
-
-Open [★ Starred](docs/en/starred.md) with `:starred` to browse repositories you starred on GitHub and GitLab, including projects outside your organizations. They are excluded from **Projects**. Local copies remain in **Local**.
+Press `Tab` to switch between Tree and List, `/` to search, `?` for help and `q` to quit. Follow the [demo walkthrough](docs/en/getting-started/quickstart.md) or [open your own repositories](docs/en/getting-started/first-configuration.md).
 
 ## Documentation
 
-| Guide | Contents |
-| --- | --- |
-| [Getting started](docs/en/getting-started.md) | Installation, upgrades, source setup and the first clone |
-| [Keyboard shortcuts](docs/en/keyboard-shortcuts.md) | Panel navigation, selection and the Actions menu |
-| [Workspaces](docs/en/workspace.md) | Local scans, multiple checkouts, moves, hiding and deletion |
-| [Search and commands](docs/en/search.md) | Query syntax, filters and command reference |
-| [Starred](docs/en/starred.md) | GitHub and GitLab stars, token permissions, filters and refresh settings |
-| [Synchronization](docs/en/synchronization.md) | Discovery, Fetch, Pull, branch tracking and status indicators |
-| [Configuration](docs/en/configuration.md) | Sources, schedules, external tools and local files |
-| [Appearance](docs/en/appearance.md) | Themes, colors, columns and keyboard shortcuts |
-| [Troubleshooting](docs/en/troubleshooting.md) | Missing projects, authentication errors and interrupted operations |
-| [Development](docs/en/development.md) | Architecture, tests and build checks |
+[Documentation home](docs/en/README.md) · [Concepts](docs/en/concepts/overview.md) · [Interface](docs/en/interface/overview.md) · [Configuration](docs/en/configuration/overview.md) · [Troubleshooting](docs/en/troubleshooting/README.md)
+
+The documentation on `master` follows development. Check `gitmate --version` and select the corresponding [tag](https://github.com/dvragulin/gitmate/tags) for release-specific instructions.
+
+## Contributing
+
+See [Contributing](CONTRIBUTING.md) for development and documentation checks. Please follow the [security reporting guidelines](SECURITY.md) for sensitive issues.
+
+## License
+
+GitMate is distributed under the [MIT License](LICENSE).
+
+## Acknowledgements
+
+Inspired by [Lazygit](https://github.com/jesseduffield/lazygit) and [K9s](https://github.com/derailed/k9s). ❤️

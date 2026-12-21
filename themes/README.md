@@ -10,4 +10,4 @@ GitMate embeds these YAML files. The themes use the following Alacritty palettes
 - [Nord](https://github.com/alacritty/alacritty-theme/blob/master/themes/nord.toml)
 - [Tokyo Night](https://github.com/alacritty/alacritty-theme/blob/master/themes/tokyo_night.toml)
 
-For local customization see the [example palette](../examples/themes/forest.yaml), [configuration example](../examples/config.yaml) and [appearance guide](../docs/en/appearance.md).
+For local customization see the [example palette](../examples/themes/forest.yaml), [configuration example](../examples/config.yaml) and [appearance guide](../docs/en/configuration/themes.md).

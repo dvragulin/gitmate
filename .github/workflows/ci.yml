@@ -56,6 +56,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check documentation structure and navigation
+        run: python3 scripts/ci/check-docs.py
       - run: bash scripts/ci/install-tool.sh lychee
       - name: Check documentation links, images and anchors
         run: |
@@ -102,6 +104,10 @@ jobs:
           go-version-file: .go-version
       - run: go mod verify
       - run: go vet ./...
+      - name: Validate documented configuration examples
+        run: |
+          go build -o "$RUNNER_TEMP/gitmate" ./cmd/gitmate
+          python3 scripts/ci/check-docs.py "$RUNNER_TEMP/gitmate"
       - name: Check English and Russian UI
         run: go test ./internal/tui -run 'Test(TranslationCatalog|RussianPreservesNamesAndShortcuts|SettingsChangeToolsAndLanguage)$'
       - run: go test -race ./...

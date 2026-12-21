@@ -1,6 +1,6 @@
 # Разработка
 
-[GitMate](../../README.ru.md) · [English](../en/development.md) · **Русский**
+[GitMate](../../README.ru.md) · [English](../en/development/architecture.md) · **Русский**
 
 Запустите `bash scripts/check-publication.sh` с Python 3 и [Gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1. Проверка охватывает рабочую копию и историю, доступную из HEAD. CI скрывает найденные данные. Локально `python3 scripts/check-paths.py --history` показывает расположение совпадений и идентификаторы объектов Git. Изображения проверяйте отдельно. Для снимков экрана используйте `gitmate demo`.
 
@@ -68,7 +68,7 @@ git push origin v1.2.3
 | [internal/config](../../internal/config), [internal/tools](../../internal/tools) и [internal/logging](../../internal/logging) | Настройки, внешние программы и журналы |
 | [themes](../../themes) | Встроенные палитры YAML |
 
-В интеграционных тестах используйте локальные HTTP-серверы и временные Git-репозитории. При изменении интерфейса проверьте оба языка, узкий терминал и клавиши в каждой затронутой панели. Обновляйте справочники клавиш на [русском](keyboard-shortcuts.md) и [английском](../en/keyboard-shortcuts.md) одновременно.
+В интеграционных тестах используйте локальные HTTP-серверы и временные Git-репозитории. При изменении интерфейса проверьте оба языка, узкий терминал и клавиши в каждой затронутой панели. Обновляйте справочники клавиш на [русском](keyboard-shortcuts.md) и [английском](../en/reference/keyboard-shortcuts.md) одновременно.
 
 ## Отложенные решения
 

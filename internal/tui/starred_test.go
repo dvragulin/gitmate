@@ -22,8 +22,16 @@ func TestStarredCatalog(t *testing.T) {
 		}
 	}
 	m.rebuild()
-	if m.projectCount != 1 || m.projectTotal != 1 || m.entries[0].row.Starred {
-		t.Fatal("stars leaked into Projects")
+	if m.projectCount != 3 || m.projectTotal != 3 || m.tabCounts["projects"] != 3 || m.tabCounts["starred"] != 3 {
+		t.Fatalf("unexpected catalog counts: %v", m.tabCounts)
+	}
+	for _, entry := range m.entries {
+		if entry.row.StarOnly {
+			t.Fatal("external star leaked into Projects")
+		}
+	}
+	if !strings.Contains(ansi.Strip(m.View()), "› ★") {
+		t.Fatal("missing star on a regular project")
 	}
 	head := catalogHeader(m)
 	before, _, ok := strings.Cut(head, "★ Starred 3")
@@ -55,7 +63,7 @@ func TestStarredCatalog(t *testing.T) {
 		t.Fatal("missing local star")
 	}
 	m.command("projects")
-	if m.projectCount != 1 || m.tabCounts["projects"] != 1 {
+	if m.projectCount != 3 || m.tabCounts["projects"] != 3 {
 		t.Fatal("incorrect project counts")
 	}
 	m.prompt("command", "starred gith")
@@ -82,5 +90,30 @@ func TestStarredTabDefaults(t *testing.T) {
 	m.command("starred")
 	if m.view != "starred" || m.projectCount != 0 {
 		t.Fatal(m.view)
+	}
+}
+
+func TestStarsDoNotChangeProjectMembership(t *testing.T) {
+	m := demoCatalog(50)
+	for i := range m.snapshot.Rows {
+		r := &m.snapshot.Rows[i]
+		r.Provider = config.GitHubProvider
+		r.Starred = true
+		r.StarOnly = i >= 20
+	}
+	for _, tree := range []bool{false, true} {
+		m.switchView("projects", "", tree, "")
+		if m.projectCount != 20 || m.projectTotal != 20 || m.tabCounts["starred"] != 50 {
+			t.Fatalf("tree=%t: projects=%d, tabs=%v", tree, m.projectCount, m.tabCounts)
+		}
+		for _, e := range m.entries {
+			if e.row != nil && e.row.StarOnly {
+				t.Fatal("external star in Projects", e.row.Key)
+			}
+		}
+		m.selectTab("starred")
+		if m.projectCount != 50 || m.tabCounts["projects"] != 20 {
+			t.Fatalf("tree=%t: starred=%d, tabs=%v", tree, m.projectCount, m.tabCounts)
+		}
 	}
 }

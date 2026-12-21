@@ -293,6 +293,25 @@ func (s *Store) ReconcileRepos(ctx context.Context, assignments map[domain.Key]d
 	return nil
 }
 
+// PreserveProject keeps an assignment's server identity when the discovery
+// cache is empty. Only Discovery may confirm availability or replace metadata.
+func (s *Store) PreserveProject(ctx context.Context, p domain.Project) error {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO projects(instance,project_id,name,namespace_path,archived,available,data)
+		VALUES(?,?,?,?,0,0,?) ON CONFLICT(instance,project_id) DO NOTHING`,
+		p.Instance, p.ProjectID, p.Name, p.NamespacePath, data)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 0 {
+		s.metadata.Add(1)
+	}
+	return nil
+}
+
 func (s *Store) DeleteRepo(ctx context.Context, key domain.Key) error {
 	defer s.repositories.Add(1)
 	_, err := s.db.ExecContext(ctx, "DELETE FROM repositories WHERE instance=? AND project_id=?", key.Instance, key.ProjectID)

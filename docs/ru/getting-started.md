@@ -1,6 +1,6 @@
 # Начало работы
 
-[GitMate](../../README.ru.md) · [English](../en/getting-started.md) · **Русский**
+[GitMate](../../README.ru.md) · [English](../en/getting-started/installation.md) · **Русский**
 
 ## Установка через Homebrew
 

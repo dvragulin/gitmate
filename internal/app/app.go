@@ -773,6 +773,14 @@ func (a *App) rootsChanged(name string) error {
 	return nil
 }
 
+// A single pending notification covers any number of changes.
+func (a *App) notifyAssignmentChange() {
+	select {
+	case a.assignmentChanges <- struct{}{}:
+	default:
+	}
+}
+
 // WaitForAssignment wakes the catalog after the workspace writer has
 // reconciled the actual paths, including partially completed moves.
 func (a *App) WaitForAssignment() bool {
@@ -812,11 +820,7 @@ func (a *App) Commit(plan workspace.Plan, cloneAfter []domain.Key) error {
 				return a.git.Verify(ctx, path, expected)
 			})
 			a.checkRoots()
-			// A single pending notification covers any number of changes.
-			select {
-			case a.assignmentChanges <- struct{}{}:
-			default:
-			}
+			a.notifyAssignmentChange()
 			for _, key := range keys {
 				a.refresh(key)
 			}

@@ -1,6 +1,6 @@
 # Настройка
 
-[GitMate](../../README.ru.md) · [English](../en/configuration.md) · **Русский**
+[GitMate](../../README.ru.md) · [English](../en/configuration/overview.md) · **Русский**
 
 Команда `gitmate init` выводит путь к каталогу, содержащему `config.yaml`. По умолчанию это `~/.config/gitmate`. Если задать абсолютный путь в `XDG_CONFIG_HOME`, GitMate использует `$XDG_CONFIG_HOME/gitmate`. Запускайте все команды с одинаковым окружением.
 
