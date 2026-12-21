@@ -3,8 +3,6 @@
   <a href=".media/GitMate-F-terminal-dark.png#gh-dark-mode-only"><img src=".media/GitMate-F-terminal-dark.png" alt="GitMate logo" width="700"></a>
 </p>
 
-**English** · [Русский](README.ru.md)
-
 # GitMate
 
 [![CI](https://github.com/dvragulin/gitmate/actions/workflows/ci.yml/badge.svg)](https://github.com/dvragulin/gitmate/actions/workflows/ci.yml)
@@ -16,7 +14,9 @@ GitMate is a terminal interface for discovering, cloning, organizing and synchro
 
 Browse projects by their server namespace or by their location on disk. Each local copy has its own branch and Git status. You can review changes across several repositories and run an operation on a selection.
 
-![GitMate showing the project tree, checkout details and background operations](.media/GitMate-demo.png)
+![Switch between Tree and List, select two repositories, clone them from Actions, then hide and restore a project in GitMate](.media/demos/overview.gif)
+
+[View a static screenshot](.media/GitMate-demo.png)
 
 ## Features
 

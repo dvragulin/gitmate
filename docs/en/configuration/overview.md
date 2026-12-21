@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Configuration](../README.md#configuration) · [Русский](../../ru/configuration.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Configuration](../README.md#configuration)
 
 # Configure GitMate
 

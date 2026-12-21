@@ -4,4 +4,4 @@ The GitMate repository is also its Homebrew tap. The [release workflow](../.gith
 
 Compare the [cask version](gitmate.rb) with `gitmate --version` after upgrading.
 
-[Installation and upgrades](../docs/en/getting-started/installation.md) · [Установка и обновление](../docs/ru/getting-started.md)
+[Installation and upgrades](../docs/en/getting-started/installation.md)

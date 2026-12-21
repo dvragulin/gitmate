@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Concepts](../README.md#concepts) · [Русский](../../ru/synchronization.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Concepts](../README.md#concepts)
 
 # Background tasks and synchronization
 

@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Interface](../README.md#interface) · [Русский](../../ru/search.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Interface](../README.md#interface)
 
 # Search the catalog
 

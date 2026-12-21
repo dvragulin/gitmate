@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Troubleshooting](../README.md#troubleshooting) · [Русский](../../ru/troubleshooting.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Troubleshooting](../README.md#troubleshooting)
 
 # Troubleshooting
 

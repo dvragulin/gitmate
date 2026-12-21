@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Guides](../README.md#guides) · [Русский](../../ru/starred.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Guides](../README.md#guides)
 
 # Browse starred repositories
 

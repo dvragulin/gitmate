@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Reference](../README.md#reference) · [Русский](../../ru/keyboard-shortcuts.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Reference](../README.md#reference)
 
 # Keyboard shortcuts
 

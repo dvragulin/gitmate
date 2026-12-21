@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Development](../README.md#development) · [Русский](../../ru/development.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Development](../README.md#development)
 
 # Application architecture
 

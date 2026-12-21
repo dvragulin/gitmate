@@ -1,4 +1,4 @@
-[GitMate](../../README.md) · **English** · [Русский](../../README.ru.md)
+[GitMate](../../README.md)
 
 # GitMate documentation
 

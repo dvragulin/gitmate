@@ -14,7 +14,7 @@ builds:
 
 archives:
   - formats: [tar.gz]
-    files: [LICENSE, README.md, README.ru.md]
+    files: [LICENSE, README.md]
 
 source:
   enabled: true

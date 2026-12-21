@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Getting Started](../README.md#getting-started) · [Русский](../../ru/getting-started.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Getting Started](../README.md#getting-started)
 
 # Install and upgrade GitMate
 

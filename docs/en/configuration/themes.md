@@ -1,4 +1,4 @@
-[GitMate](../../../README.md) / [Documentation](../README.md) / [Configuration](../README.md#configuration) · [Русский](../../ru/appearance.md)
+[GitMate](../../../README.md) / [Documentation](../README.md) / [Configuration](../README.md#configuration)
 
 # Choose or create a theme
 
