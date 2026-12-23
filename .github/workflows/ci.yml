@@ -3,15 +3,20 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [master, main]
+    # Release calls this workflow for every master push.
+    branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: gitmate-ci-${{ github.event_name }}-${{ github.ref }}
+  group: gitmate-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
@@ -27,10 +32,11 @@ jobs:
           persist-credentials: false
       - id: diff
         env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           code=true
-          if [[ "$GITHUB_REF_TYPE" != tag && -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          if [[ -z "$RELEASE_TAG" && -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             if git diff --quiet "$BASE" HEAD -- . ':(exclude)docs/**' ':(exclude).media/**' ':(exclude)*.md'; then
               code=false
             fi
@@ -102,6 +108,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
+      - run: python3 scripts/ci/test-release-version.py
       - run: go mod verify
       - run: go vet ./...
       - name: Validate documented configuration examples
@@ -131,6 +138,8 @@ jobs:
           install-only: true
       - run: bash scripts/ci/install-tool.sh syft
       - name: Build and verify packages and SBOMs
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: bash scripts/ci/package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

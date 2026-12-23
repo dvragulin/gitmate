@@ -2,7 +2,7 @@
 # Run from a checkout of master, after publishing the tagged release.
 set -euo pipefail
 
-tag=$GITHUB_REF_NAME
+tag=${RELEASE_TAG:?missing release tag}
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 version=${tag#v}
 cask=Casks/gitmate.rb

@@ -2,9 +2,15 @@
 set -euo pipefail
 
 goreleaser check
-if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+if [[ -n "${RELEASE_TAG:-}" ]]; then
+  # Build a release from the exact tested commit without publishing a tag yet.
+  [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  if ! git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+    git tag --no-sign "$RELEASE_TAG" HEAD
+  fi
+  test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$(git rev-parse HEAD)"
   goreleaser release --clean --skip=publish
-  test "v$(jq -er .version dist/metadata.json)" = "$GITHUB_REF_NAME"
+  test "v$(jq -er .version dist/metadata.json)" = "$RELEASE_TAG"
 else
   goreleaser release --clean --snapshot
 fi
@@ -16,7 +22,7 @@ cp dist/gitmate_*.tar.gz dist/*.deb dist/*.pkg.tar.zst dist/checksums.txt assets
 cp dist/homebrew/Casks/gitmate.rb assets/
 cd assets
 ruby -c gitmate.rb
-if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+if [[ -n "${RELEASE_TAG:-}" ]]; then
   test "$(grep -Fc 'url "https://github.com/dvragulin/gitmate/releases/download/v#{version}/gitmate_#{version}_' gitmate.rb)" = 4
 fi
 tar -tzf "gitmate_${version}_source.tar.gz" "gitmate-${version}/go.mod"
@@ -36,7 +42,7 @@ done
 dpkg-deb -x "gitmate_${version}_linux_amd64.deb" "$RUNNER_TEMP/pkg"
 test "$("$RUNNER_TEMP/pkg/usr/bin/gitmate" --version)" = "GitMate version $version"
 
-sha256sum gitmate.rb *.spdx.json >> checksums.txt
+sha256sum -- gitmate.rb *.spdx.json >> checksums.txt
 sha256sum --check checksums.txt
 {
   echo "## GitMate $version"

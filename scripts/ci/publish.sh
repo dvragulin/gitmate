@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export GH_REPO="$GITHUB_REPOSITORY"
-tag=$GITHUB_REF_NAME
+tag=${RELEASE_TAG:?missing release tag}
 commit=$(git rev-parse HEAD)
 cd assets
 sha256sum --check checksums.txt

@@ -2,59 +2,78 @@ name: Release
 
 on:
   push:
+    branches: [master]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version to release from master (e.g. 0.2.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# Serialize version selection through the tap update across every release entry point.
 concurrency:
-  group: gitmate-release-${{ github.ref }}
-  cancel-in-progress: false
+  group: gitmate-release
+  queue: max
+
+env:
+  BASE: ${{ github.event.before }}
+  REQUESTED_VERSION: ${{ inputs.version }}
 
 jobs:
-  validate:
-    if: github.event.deleted == false
+  plan:
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require a stable tag on master
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
-          git merge-base --is-ancestor HEAD origin/master || {
-            echo "::error::Release commit must be in master"
-            exit 1
-          }
+      - name: Choose the release version
+        id: version
+        run: python3 scripts/ci/release-version.py
 
   ci:
-    needs: validate
+    needs: plan
     uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ needs.plan.outputs.tag }}
 
   publish:
-    needs: ci
+    needs: [plan, ci]
+    if: needs.plan.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: gitmate
           path: assets
+      - name: Check the release artifact and push its tag
+        run: |
+          test -f "assets/gitmate_${RELEASE_TAG#v}_source.tar.gz"
+          (cd assets && sha256sum --check checksums.txt)
+          python3 scripts/ci/release-version.py --push
       - name: Publish verified release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/publish.sh
 
   homebrew:
-    needs: publish
+    needs: [plan, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -66,4 +85,5 @@ jobs:
       - name: Update the cask on master
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
         run: bash scripts/ci/update-tap.sh
