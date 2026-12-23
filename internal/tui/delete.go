@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 
 	"gitmate/internal/app"
@@ -88,10 +89,11 @@ func (m *model) showDelete(msg deleteReviewMsg) {
 		m.notifyResult("", msg.err)
 		return
 	}
-	folders := 0
+	folders, modules := 0, 0
 	for _, plan := range msg.plans {
 		if !plan.Missing() {
 			folders++
+			modules += len(plan.Submodules)
 		}
 	}
 	d := &dialog{kind: "delete", keys: msg.review.keys, deletions: msg.plans, cursor: 1,
@@ -101,6 +103,9 @@ func (m *model) showDelete(msg deleteReviewMsg) {
 	}
 	if folders > 0 {
 		d.lines = []string{m.tr("Permanently delete these folders from disk?"), m.tr("All files, including ignored files, .git, local branches and stashes will be lost.")}
+		if modules > 0 {
+			d.lines = append(d.lines, m.trf("Submodules to delete: %d", modules))
+		}
 	} else {
 		d.gitAction = "forget"
 		d.title = m.trf("Forget missing checkouts · %d", len(msg.plans))
@@ -132,6 +137,9 @@ func (m *model) showDelete(msg deleteReviewMsg) {
 			state += " · " + m.trf("Changes: %d tracked · %d untracked", g.Changed, g.Untracked)
 		}
 		d.lines = append(d.lines, "", r.SourceName()+"  "+r.NamespacePath, "  "+plan.Path, "  "+state)
+		for _, sub := range plan.Submodules {
+			d.lines = append(d.lines, "    ↳ "+strings.TrimPrefix(sub.Path, plan.Path+"/"))
+		}
 	}
 	m.dismissToast()
 	m.dialog = d

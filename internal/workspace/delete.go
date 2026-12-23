@@ -80,7 +80,7 @@ func (w *Workspace) deleteTarget(key domain.Key) (DeleteTarget, error) {
 }
 
 // Check the tree before the irreversible step. WalkDir never follows symlinks.
-func (t DeleteTarget) checkContents(ctx context.Context) error {
+func (t DeleteTarget) checkContents(ctx context.Context, markers map[string]bool) error {
 	return filepath.WalkDir(t.Path, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -89,6 +89,10 @@ func (t DeleteTarget) checkContents(ctx context.Context) error {
 			return err
 		}
 		if strings.EqualFold(d.Name(), ".git") && filepath.Dir(path) != t.Path {
+			// Only the exact gitfiles reviewed for registered submodules are allowed.
+			if markers[path] && d.Type().IsRegular() {
+				return nil
+			}
 			return fmt.Errorf("nested Git checkout: %s", path)
 		}
 		if !d.IsDir() {
@@ -108,7 +112,7 @@ func (t DeleteTarget) checkContents(ctx context.Context) error {
 
 // The scheduler holds this project's resource until cleanup finishes. Move the
 // exact directory to a private name first so a new checkout at Path is untouched.
-func (w *Workspace) DeleteCheckout(ctx context.Context, t DeleteTarget, operationID int64, verify func() error) error {
+func (w *Workspace) DeleteCheckout(ctx context.Context, t DeleteTarget, operationID int64, markers map[string]bool, verify func() error) error {
 	if t.Missing() {
 		// A missing checkout can only be forgotten. Never remove a directory
 		// that appeared after the user reviewed the missing path.
@@ -133,7 +137,7 @@ func (w *Workspace) DeleteCheckout(ctx context.Context, t DeleteTarget, operatio
 	if current != t {
 		return errors.New("checkout changed since confirmation")
 	}
-	if err := t.checkContents(ctx); err != nil {
+	if err := t.checkContents(ctx, markers); err != nil {
 		return err
 	}
 	if err := verify(); err != nil {

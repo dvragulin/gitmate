@@ -12,6 +12,14 @@
 3. Press `d`. Review **every directory** in the confirmation window, including any local changes. Cancel is selected initially.
 4. Confirm only when the paths are correct. Check each outcome in **[4] Progress**.
 
+## Check submodules
+
+The confirmation shows the number of initialized submodules and lists their paths under each checkout. Deleting the parent also removes these submodules, including their Git data and ignored files.
+
+GitMate checks each submodule before confirmation and again before removal. It stops if the worktree has uncommitted changes or untracked files, if a stash exists, or if `HEAD` differs from the commit recorded in the parent index. It also stops if a commit on `HEAD` or a local branch is missing from all remote-tracking branches. This check uses local refs. Fetch in the submodule if those refs are out of date.
+
+Independent nested repositories, linked worktrees and submodule metadata that GitMate cannot match to an initialized checkout block deletion. Moving a checkout with `.git/modules` remains unsupported.
+
 ## Verify what remains
 
 | Situation | Expected result |

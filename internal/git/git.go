@@ -253,8 +253,30 @@ func (m Manager) VerifyMovable(ctx context.Context, path string, expected []stri
 	if err := m.Verify(ctx, path, expected); err != nil {
 		return err
 	}
-	for _, name := range []string{"worktrees", "objects/info/alternates", "commondir", "modules"} {
-		info, err := os.Lstat(filepath.Join(path, ".git", name))
+	return m.verifyRoot(ctx, path, "move")
+}
+
+func (m Manager) verifyRoot(ctx context.Context, path, action string) error {
+	if err := verifyGitDir(filepath.Join(path, ".git"), action); err != nil {
+		return err
+	}
+	out, err := m.command(ctx, "verify worktree", path, "config", "--list", "--name-only", "--null")
+	if err != nil {
+		return err
+	}
+	if bytes.Contains(out, []byte("core.worktree\x00")) {
+		return fmt.Errorf("cannot safely %s a checkout with core.worktree configured", action)
+	}
+	return nil
+}
+
+func verifyGitDir(dir, action string) error {
+	names := []string{"worktrees", "objects/info/alternates", "commondir"}
+	if action == "move" {
+		names = append(names, "modules")
+	}
+	for _, name := range names {
+		info, err := os.Lstat(filepath.Join(dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -262,7 +284,7 @@ func (m Manager) VerifyMovable(ctx context.Context, path string, expected []stri
 			return err
 		}
 		if info.IsDir() && name == "worktrees" {
-			entries, err := os.ReadDir(filepath.Join(path, ".git", name))
+			entries, err := os.ReadDir(filepath.Join(dir, name))
 			if err != nil {
 				return err
 			}
@@ -270,14 +292,7 @@ func (m Manager) VerifyMovable(ctx context.Context, path string, expected []stri
 				continue
 			}
 		}
-		return fmt.Errorf("cannot safely move a checkout with .git/%s", name)
-	}
-	out, err := m.command(ctx, "verify worktree", path, "config", "--list", "--name-only", "--null")
-	if err != nil {
-		return err
-	}
-	if bytes.Contains(out, []byte("core.worktree\x00")) {
-		return errors.New("cannot safely move a checkout with core.worktree configured")
+		return fmt.Errorf("cannot safely %s a checkout with .git/%s", action, name)
 	}
 	return nil
 }

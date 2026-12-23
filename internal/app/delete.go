@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,7 +19,13 @@ import (
 type CheckoutDeletion struct {
 	workspace.DeleteTarget
 	Status      domain.GitStatus
+	Submodules  []git.DeletionSubmodule
 	fingerprint [32]byte
+}
+
+func (plan CheckoutDeletion) matches(current CheckoutDeletion) bool {
+	return plan.DeleteTarget == current.DeleteTarget && plan.Status == current.Status &&
+		plan.fingerprint == current.fingerprint && slices.Equal(plan.Submodules, current.Submodules)
 }
 
 func (a *App) inspectDeletion(ctx context.Context, k domain.Key) (CheckoutDeletion, error) {
@@ -32,11 +40,12 @@ func (a *App) inspectDeletion(ctx context.Context, k domain.Key) (CheckoutDeleti
 	if err != nil {
 		return CheckoutDeletion{}, err
 	}
-	if err := a.git.VerifyMovable(ctx, target.Path, expected); err != nil {
+	modules, err := a.git.VerifyDeletable(ctx, target.Path, expected)
+	if err != nil {
 		return CheckoutDeletion{}, err
 	}
 	status, fingerprint, err := a.git.ReviewStatus(ctx, target.Path)
-	return CheckoutDeletion{target, status, fingerprint}, err
+	return CheckoutDeletion{DeleteTarget: target, Status: status, Submodules: modules, fingerprint: fingerprint}, err
 }
 
 func (a *App) PlanDelete(ctx context.Context, keys []domain.Key, progress func(int)) ([]CheckoutDeletion, error) {
@@ -67,7 +76,11 @@ func (a *App) PlanDelete(ctx context.Context, keys []domain.Key, progress func(i
 				mu.Lock()
 				if err != nil {
 					if first == nil {
-						first = fmt.Errorf("%s: %w", keys[i], err)
+						label := keys[i].String()
+						if item, ok := a.workspace.Get(keys[i]); ok {
+							label = item.RelativePath
+						}
+						first = fmt.Errorf("%s: %w", label, err)
 						cancel()
 					}
 					mu.Unlock()
@@ -130,12 +143,16 @@ func (a *App) DeleteCheckouts(plans []CheckoutDeletion) error {
 			if err := a.preserveRemote(ctx, plan.Assignment); err != nil {
 				return err
 			}
-			err := a.workspace.DeleteCheckout(ctx, plan.DeleteTarget, id, func() error {
+			markers := make(map[string]bool, len(plan.Submodules))
+			for _, sub := range plan.Submodules {
+				markers[filepath.Join(sub.Path, ".git")] = true
+			}
+			err := a.workspace.DeleteCheckout(ctx, plan.DeleteTarget, id, markers, func() error {
 				current, err := a.inspectDeletion(ctx, key)
 				if err != nil {
 					return err
 				}
-				if current != plan {
+				if !plan.matches(current) {
 					return fmt.Errorf("checkout changed, review deletion again: %s", plan.Path)
 				}
 				return nil

@@ -6,6 +6,7 @@ import (
 
 	"gitmate/internal/app"
 	"gitmate/internal/domain"
+	"gitmate/internal/git"
 	"gitmate/internal/workspace"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,6 +24,7 @@ func TestDeleteConfirmation(t *testing.T) {
 	first.LocalPath = "/workspace/home/demo/first"
 	plan := app.CheckoutDeletion{DeleteTarget: workspace.DeleteTarget{Assignment: domain.Assignment{Key: first.Key}, Path: first.LocalPath}, Status: domain.GitStatus{Branch: "main", Dirty: true, Changed: 2, Untracked: 1, Upstream: "origin/main", Ahead: 3}}
 	plan.ID.Inode = 1
+	plan.Submodules = []git.DeletionSubmodule{{Path: first.LocalPath + "/deps/lib"}, {Path: first.LocalPath + "/client"}}
 	pressKey(m, tea.KeySpace)
 	m.move(1)
 	pressKey(m, tea.KeySpace)
@@ -51,7 +53,7 @@ func TestDeleteConfirmation(t *testing.T) {
 	}
 	open()
 	screen := ansi.Strip(m.View())
-	for _, label := range []string{"Delete local folders · 1", "Permanently", first.LocalPath, "Skipped without a local copy: 1", "↑3 ahead", "2 tracked · 1 untracked", "Cancel"} {
+	for _, label := range []string{"Delete local folders · 1", "Submodules to delete: 2", "↳ deps/lib", "↳ client", "Permanently", first.LocalPath, "Skipped without a local copy: 1", "↑3 ahead", "2 tracked · 1 untracked", "Cancel"} {
 		if !strings.Contains(screen, label) {
 			t.Fatalf("missing %s in %s", label, screen)
 		}
@@ -62,7 +64,7 @@ func TestDeleteConfirmation(t *testing.T) {
 	}
 	m.settings.ui.Language = "ru"
 	open()
-	if !strings.Contains(ansi.Strip(m.View()), "Безвозвратно") {
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "Безвозвратно") || !strings.Contains(view, "Подмодулей к удалению: 2") {
 		t.Fatal("warning not translated")
 	}
 	first.LocalPath += "-changed"

@@ -503,6 +503,7 @@
   "Checking and deleting local folder": "Проверка и удаление локальной папки",
   "Delete": "Удалить",
   "Deleting": "Удаление",
+  "Submodules to delete: %d": "Подмодулей к удалению: %d",
   "Delete local folders": "Удалить локальные папки",
   "delete local": "удалить с диска",
   "Delete local folders · %d": "Удалить локальные папки · %d",
