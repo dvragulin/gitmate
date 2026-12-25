@@ -42,6 +42,17 @@ def from_push(before):
         return requested_tag(overrides[0])
 
     # Inspect the whole push, including code followed by a documentation commit.
+    if before and before.strip("0") and subprocess.run(
+        ["git", "cat-file", "-e", before + "^{commit}"], stderr=subprocess.DEVNULL,
+    ).returncode:
+        # A force push can leave the old tip unreachable even with fetch-depth: 0.
+        # HEAD^ alone would miss code changes followed by a docs-only commit.
+        tags = git("tag", "--merged", "HEAD", "--list", "v*").splitlines()
+        before = max((t for t in tags if STABLE.fullmatch(t)), key=version, default=None)
+        if before and git("rev-parse", before + "^{commit}") == git("rev-parse", "HEAD"):
+            return "patch"  # Let plan() validate and reuse this tag on retry.
+        print("::warning::Previous push tip unavailable. Comparing with "
+              + (before or "the empty tree") + ".")
     if before and before.strip("0"):
         paths = git("diff", "--no-renames", "--name-only", "-z", before, "HEAD", "--")
     else:

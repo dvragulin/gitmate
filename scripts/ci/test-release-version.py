@@ -74,6 +74,24 @@ class ReleaseVersionTest(unittest.TestCase):
         self.commit("Next fix")
         self.check("v0.1.12")
 
+    def test_unreachable_push_base(self):
+        self.env["BASE"] = "f" * 40
+        self.commit("Update tap", "Casks/gitmate.rb")
+        self.commit("Update guide", "docs/guide.txt")
+        self.check("")
+        self.commit("Add catalog commands")
+        self.commit("Document commands", "README.md")
+        self.check("v0.1.11")
+        self.env["RELEASE_TAG"] = "v0.1.11"
+        self.check("v0.1.11", push=True)
+        self.check("v0.1.11")
+        self.check("v0.1.11", push=True)
+
+    def test_unreachable_push_base_without_stable_tags(self):
+        self.git("tag", "-d", "v0.1.9", "v0.1.10")
+        self.env["BASE"] = "f" * 40
+        self.check("v0.0.1")
+
     def test_override_on_tip(self):
         self.commit("Add workspaces\n\nRelease-As: 0.2.0")
         self.check("v0.2.0")

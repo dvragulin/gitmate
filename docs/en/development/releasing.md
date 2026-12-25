@@ -28,6 +28,8 @@ git push origin master
 
 Pushes that only change Markdown, `docs/`, `.media/` or `Casks/gitmate.rb` skip automatic version increments. An explicit `Release-As` can request a release even on an empty commit. Bot pushes and `[skip release]` take precedence. The Homebrew update never triggers another automatic release.
 
+If a force push makes the previous tip unavailable, GitMate compares the current tree with the highest stable tag reachable from `HEAD`. This includes any earlier unreleased changes. With no reachable stable tag, it checks the entire tree. A retry of an already tagged release reuses its version.
+
 ## Build and publish
 
 [CI](../../../.github/workflows/ci.yml) runs directly for pull requests, pushes to `main` and manual CI runs. Release calls the same workflow for `master`, manual releases and stable tags. The runner uses [.go-version](../../../.go-version). Checks cover formatting, Go modules, lint, both UI languages, tests with the race detector, release selection, history and documentation. Documentation-only changes skip Go and packaging jobs unless a release was requested.
