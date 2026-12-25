@@ -54,6 +54,22 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
+// ReadCatalog takes one SQLite snapshot, including committed WAL changes,
+// without running migrations or taking the application lock.
+func ReadCatalog(ctx context.Context, path string) (Catalog, error) {
+	if _, err := config.RegularFile(path); err != nil {
+		return Catalog{}, err
+	}
+	uri := url.URL{Scheme: "file", Path: path}
+	db, err := sql.Open("sqlite", uri.String()+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return Catalog{}, err
+	}
+	s := Store{db: db}
+	catalog, err := s.Catalog(ctx)
+	return catalog, errors.Join(err, db.Close())
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -5,14 +5,14 @@
 
 # GitMate
 
-[![CI](https://github.com/dvragulin/gitmate/actions/workflows/ci.yml/badge.svg)](https://github.com/dvragulin/gitmate/actions/workflows/ci.yml)
-[Releases](https://github.com/dvragulin/gitmate/releases) · [Documentation](docs/en/README.md) · [Keyboard shortcuts](docs/en/reference/keyboard-shortcuts.md) · [MIT License](LICENSE)
+[![Master checks and release](https://github.com/dvragulin/gitmate/actions/workflows/release.yml/badge.svg?branch=master)](https://github.com/dvragulin/gitmate/actions/workflows/release.yml)
+[Releases](https://github.com/dvragulin/gitmate/releases) · [Documentation](docs/en/README.md) · [CLI](docs/en/reference/cli.md) · [Keyboard shortcuts](docs/en/reference/keyboard-shortcuts.md) · [MIT License](LICENSE)
 
 ## What is GitMate?
 
 GitMate is a terminal interface for discovering, cloning, organizing and synchronizing Git repositories across GitLab, GitHub and local workspaces.
 
-Browse projects by their server namespace or by their location on disk. Each local copy has its own branch and Git status. You can review changes across several repositories and run an operation on a selection.
+Use the interactive terminal interface (TUI) to browse projects by their server namespace or by their location on disk. Each local copy has its own branch and Git status. You can review changes across several repositories and run an operation on a selection. The [command-line interface (CLI)](#command-line-interface) lets you list repositories and print directory trees from the shell.
 
 ![Switch between Tree and List, select two repositories, clone them from Actions, then hide and restore a project in GitMate](.media/demos/overview.gif)
 
@@ -59,6 +59,22 @@ gitmate demo
 ```
 
 Press `Tab` to switch between Tree and List, `/` to search, `?` for help and `q` to quit. Follow the [demo walkthrough](docs/en/getting-started/quickstart.md) or [open your own repositories](docs/en/getting-started/first-configuration.md).
+
+## Command-line interface
+
+After GitMate [scans your workspaces](docs/en/guides/discover-local-repositories.md) or refreshes a source, you can query the saved catalog from any directory. These commands also work while the TUI is open.
+
+```sh
+gitmate projects             # List the main catalog
+gitmate local --tree         # Show checkouts under each workspace root
+gitmate hidden               # List manually hidden projects
+gitmate local --all > paths.txt
+gitmate outdated | wc -l
+```
+
+The default list prints one entry per line. Use `--tree` for a tree or `--all` to include hidden and filtered archived entries in a view. For example, `paths.txt` above contains the absolute paths of all recorded local checkouts.
+
+Catalog commands read the last saved state without scanning directories or contacting GitLab or GitHub. See the [CLI reference](docs/en/reference/cli.md) for all views and options.
 
 ## Documentation
 

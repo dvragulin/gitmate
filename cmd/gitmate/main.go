@@ -67,6 +67,7 @@ func command() *cobra.Command {
 	}}
 	demo.Flags().StringVar(&language, "language", "en", "Interface language (en or ru)")
 	root.AddCommand(demo)
+	addCatalogCommands(root)
 	root.AddCommand(&cobra.Command{
 		Use: "init", Short: "Initialize the application data directory", Args: cobra.NoArgs,
 		RunE: withApp(func(cmd *cobra.Command, _ *app.App, p config.Paths) error {

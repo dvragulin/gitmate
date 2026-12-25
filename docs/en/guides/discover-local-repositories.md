@@ -15,6 +15,10 @@ To scan on demand, switch off **Settings → General → Auto scan workspaces** 
 | `:workspace work` | Paths assigned to `work`, including destinations awaiting a clone |
 | `:hidden` | Manually hidden projects and their matching checkouts |
 
+## List saved checkouts from the shell
+
+Run `gitmate local` for one absolute path per line or `gitmate local --tree` for the workspace directory structure. Add `--all` to include hidden and filtered archived checkouts. Both formats use the last saved scan. See [catalog commands](../reference/cli.md#print-a-saved-catalog-view) for other views.
+
 ## Verify a manual scan
 
 1. Open `:workspaces`, focus the root and press `s`.

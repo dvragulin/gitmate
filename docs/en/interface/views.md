@@ -4,15 +4,17 @@
 
 Each view answers a different question about the same catalog. A checkout can match several views. Adding the tab counts will count some repositories more than once.
 
-| View | Command | Includes |
-| --- | --- | --- |
-| Projects | `:projects` | Projects returned by regular Discovery, including starred ones, and local repositories without a matching server project |
-| Local | `:local` | Verified checkouts in their actual directory structure |
-| Remote | `:remote` | Projects without a verified checkout, including those with a planned destination |
-| Starred | `:starred` | Stars from the accounts connected to GitMate |
-| Hidden | `:hidden` | Manually hidden projects and copies |
-| Outdated | `:outdated` | Branches behind their upstream |
-| Issues | `:issues` | Errors, missing managed copies and diverged histories |
+| View | TUI | CLI | Includes |
+| --- | --- | --- | --- |
+| Projects | `:projects` | `gitmate projects` | Projects returned by regular Discovery, including starred ones, and local repositories without a matching server project |
+| Local | `:local` | `gitmate local` | Verified checkouts in their actual directory structure |
+| Remote | `:remote` | `gitmate remote` | Projects without a verified checkout, including those with a planned destination |
+| Starred | `:starred` | `gitmate starred` | Stars from the accounts connected to GitMate |
+| Hidden | `:hidden` | `gitmate hidden` | Manually hidden projects and copies |
+| Outdated | `:outdated` | `gitmate outdated` | Branches behind their upstream |
+| Issues | `:issues` | `gitmate issues` | Errors, missing managed copies and diverged histories |
+
+Run the CLI commands in a shell. Add `--tree` to any of them to print the hierarchy, for example `gitmate remote --tree`. The [CLI](../reference/cli.md#print-a-saved-catalog-view) uses saved visibility settings. Searches and selections in the TUI apply only to that session.
 
 ## Follow one project across views
 

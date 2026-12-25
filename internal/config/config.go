@@ -269,7 +269,16 @@ func Load(path string) (Config, error) {
 	if err := EnsureYAML(path, cfg); err != nil {
 		return Config{}, err
 	}
-	if err := ReadYAML(path, &cfg); err != nil {
+	if err := PrivateFile(path); err != nil {
+		return Config{}, err
+	}
+	return ReadConfig(path)
+}
+
+// ReadConfig validates existing settings without initializing or modifying them.
+func ReadConfig(path string) (Config, error) {
+	cfg := Defaults()
+	if err := ReadExistingYAML(path, &cfg); err != nil {
 		return Config{}, err
 	}
 	cfg.normalizeWorkspaces()
@@ -429,16 +438,24 @@ func ValidSegment(s string) bool {
 		!strings.ContainsAny(s, "/\\:") && strings.TrimSpace(s) == s && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
-func PrivateFile(path string) error {
+func RegularFile(path string) (os.FileInfo, error) {
 	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: expected a regular file", path)
+	}
+	return info, nil
+}
+
+func PrivateFile(path string) error {
+	info, err := RegularFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s: expected a regular file", path)
 	}
 	if info.Mode().Perm() != 0600 {
 		return os.Chmod(path, 0600)
@@ -450,6 +467,17 @@ func ReadYAML(path string, value any) error {
 	if err := PrivateFile(path); err != nil {
 		return err
 	}
+	return decodeYAML(path, value)
+}
+
+func ReadExistingYAML(path string, value any) error {
+	if _, err := RegularFile(path); err != nil {
+		return err
+	}
+	return decodeYAML(path, value)
+}
+
+func decodeYAML(path string, value any) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err

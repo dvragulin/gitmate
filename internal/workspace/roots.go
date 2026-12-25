@@ -10,19 +10,30 @@ import (
 	"gitmate/internal/config"
 )
 
-func expand(raw []config.Workspace) ([]config.Workspace, error) {
+func expandedPaths(raw []config.Workspace) ([]config.Workspace, error) {
 	roots := slices.Clone(raw)
 	for i, r := range roots {
 		path, err := config.ExpandRoot(r.Path)
 		if err != nil {
 			return nil, err
 		}
+		roots[i].Path = path
+	}
+	return roots, nil
+}
+
+func expand(raw []config.Workspace) ([]config.Workspace, error) {
+	roots, err := expandedPaths(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, root := range roots {
+		path := root.Path
 		if fd, err := openDir(path, false); err == nil {
 			_ = os.NewFile(uintptr(fd), path).Close()
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		roots[i].Path = path
 	}
 	return roots, nil
 }

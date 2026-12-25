@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gitmate/internal/config"
+	"gitmate/internal/app"
 	"gitmate/internal/domain"
 )
 
@@ -103,12 +103,7 @@ func (m *model) rebuild() {
 }
 
 func (m *model) visibilityMatches(row domain.Row) bool {
-	visibility := m.snapshot.Visibility
-	hidden := visibility.HiddenProjects[row.Key]
-	if m.view == "hidden" {
-		return hidden
-	}
-	return !hidden && (!visibility.HideArchived || !row.Archived)
+	return m.snapshot.Visible(m.view, row)
 }
 
 func (m *model) includeProject(row domain.Row) bool {
@@ -117,43 +112,16 @@ func (m *model) includeProject(row domain.Row) bool {
 
 func (m *model) projectScope(row domain.Row) bool { return m.scope(m.view, row) }
 func (m *model) scope(view string, row domain.Row) bool {
-	switch view {
-	case "projects":
-		return !row.StarOnly
-	case "starred":
-		return row.Starred
-	case "selected":
+	if view == "selected" {
 		return m.selected[row.Key]
-	case "hidden":
-		return m.snapshot.Visibility.HiddenProjects[row.Key]
-	case "gitlab":
-		return row.Provider != config.GitHubProvider && (row.ProjectID > 0 || row.RemoteKey.Instance != "")
-	case "github":
-		return row.Provider == config.GitHubProvider
-	case "local":
-		return row.Repo.Present
-	case "remote":
-		return !row.Repo.Present
-	case "issues":
-		return projectIssue(&row)
-	case "dirty":
-		return row.Status("dirty")
-	case "outdated":
-		return row.Status("outdated")
-	case "unassigned":
-		return row.Assignment == nil
-	case "workspace":
-		return row.Assignment != nil && (m.space == "" || row.Workspace() == m.space)
-	default:
-		return true
 	}
+	if view == "workspace" && m.space != "" && row.Workspace() != m.space {
+		return false
+	}
+	return m.snapshot.InScope(view, row)
 }
 
-func projectIssue(r *domain.Row) bool {
-	g := r.Repo.Git
-	return r.Repo.StatusError != "" || r.Repo.FetchError != "" || r.Operation != nil && jobFailed(*r.Operation) ||
-		!r.Checking && !r.Repo.Present && r.Assignment != nil && r.Assignment.Managed || r.Repo.Present && g.Ahead > 0 && g.Behind > 0
-}
+func projectIssue(r *domain.Row) bool { return app.ProjectIssue(r) }
 
 func (m *model) projectEntries() []entry {
 	var result []entry

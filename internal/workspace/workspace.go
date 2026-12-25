@@ -49,13 +49,33 @@ func Open(cfg config.Config, paths config.Paths) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := config.EnsureYAML(paths.Assignments, assignmentsFile{Version: 1}); err != nil {
+		return nil, err
+	}
+	if err := config.PrivateFile(paths.Assignments); err != nil {
+		return nil, err
+	}
+	return readAssignments(cfg, paths, roots)
+}
+
+// ReadSnapshot reads saved assignments and visibility without probing workspace directories.
+func ReadSnapshot(cfg config.Config, paths config.Paths) ([]config.Workspace, map[domain.Key]domain.Assignment, Visibility, error) {
+	roots, err := expandedPaths(cfg.Workspaces)
+	if err != nil {
+		return nil, nil, Visibility{}, err
+	}
+	w, err := readAssignments(cfg, paths, roots)
+	if err != nil {
+		return nil, nil, Visibility{}, err
+	}
+	return roots, w.items, w.visibility, nil
+}
+
+func readAssignments(cfg config.Config, paths config.Paths, roots []config.Workspace) (*Workspace, error) {
 	w := &Workspace{paths: paths, cfg: cfg, items: make(map[domain.Key]domain.Assignment)}
 	w.roots.Store(&roots)
 	file := assignmentsFile{Version: 1}
-	if err := config.EnsureYAML(paths.Assignments, file); err != nil {
-		return nil, err
-	}
-	if err := config.ReadYAML(paths.Assignments, &file); err != nil {
+	if err := config.ReadExistingYAML(paths.Assignments, &file); err != nil {
 		return nil, err
 	}
 	if file.Version != 1 {

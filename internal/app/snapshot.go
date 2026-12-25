@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"gitmate/internal/domain"
 	"gitmate/internal/git"
 	"gitmate/internal/scheduler"
+	"gitmate/internal/storage"
 	"gitmate/internal/workspace"
 )
 
@@ -87,20 +89,46 @@ func (a *App) Snapshot() (Snapshot, error) {
 	for _, item := range a.recovery {
 		s.Recovery = append(s.Recovery, item.Message)
 	}
+	s.populate(a.cfg, catalog, assignments, checking, started, &a.cachedRows)
+	return s, nil
+}
+
+// ReadSnapshot joins persisted data exactly as the live catalog does, without
+// opening a writer, running recovery, or starting scans and scheduled jobs.
+func ReadSnapshot(ctx context.Context, paths config.Paths) (Snapshot, error) {
+	cfg, err := config.ReadConfig(paths.Config)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	roots, assignments, visibility, err := workspace.ReadSnapshot(cfg, paths)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	catalog, err := storage.ReadCatalog(ctx, paths.DB)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	s := Snapshot{Workspaces: roots, Visibility: visibility, Operations: catalog.Operations}
+	s.populate(cfg, catalog, assignments, nil, time.Time{}, &rowCache{})
+	return s, nil
+}
+
+func (s *Snapshot) populate(cfg config.Config, catalog storage.Catalog, assignments map[domain.Key]domain.Assignment, checking map[domain.Key]bool, started time.Time, cache *rowCache) {
+	workspaces, visibility, offlineRoots := s.Workspaces, s.Visibility, s.OfflineRoots
 	configured := make(map[string]string)
-	for _, inst := range a.cfg.Sources() {
+	for _, inst := range cfg.Sources() {
 		configured[inst.Name] = inst.Provider
 	}
 	now := time.Now()
 	stale := map[string]bool{}
 	staleStars := map[string]bool{}
 	offline := map[string]bool{}
-	period := a.cfg.Sync.Discovery
+	period := cfg.Sync.Discovery
 	for _, inst := range catalog.Instances {
 		if inst.Provider = configured[inst.Name]; inst.Provider != "" {
 			inst.Stale = inst.LastSuccess.IsZero() || now.Sub(inst.LastSuccess) >= period.Interval || (inst.Status != "ONLINE" && inst.Status != "SYNCING" && inst.Status != "CACHED")
 			stale[inst.Name] = inst.Stale
-			staleStars[inst.Name] = inst.LastStarred.IsZero() || now.Sub(inst.LastStarred) >= a.cfg.Sync.Starred.Interval
+			staleStars[inst.Name] = inst.LastStarred.IsZero() || now.Sub(inst.LastStarred) >= cfg.Sync.Starred.Interval
 			offline[inst.Name] = inst.Status == "OFFLINE"
 			if period.Enabled {
 				anchor := inst.LastSuccess
@@ -117,7 +145,6 @@ func (a *App) Snapshot() (Snapshot, error) {
 			s.Instances = append(s.Instances, inst)
 		}
 	}
-	cache := &a.cachedRows
 	if cache.version != 0 && cache.metadata == catalog.Metadata {
 		s.Groups = cache.groups
 	} else {
@@ -131,7 +158,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 		slices.Equal(cache.roots, workspaces) && maps.Equal(cache.offlineRoots, offlineRoots) && cache.visibility == visibility.Revision && cache.pending == len(checking) && maps.Equal(cache.assignments, assignments) && maps.Equal(cache.staleStars, staleStars) && maps.Equal(cache.stale, stale) && maps.Equal(cache.offline, offline) {
 		s.Rows, s.RowsVersion, s.ProjectOps = cache.rows, cache.version, cache.operations
 		s.Visibility = cache.links.Resolve(visibility)
-		return s, nil
+		return
 	}
 	s.RowsVersion = cache.version + 1
 	origins := cache.origins
@@ -201,7 +228,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 			row.Operation = &op
 		}
 		if assignment, ok := assignments[p.Key]; ok {
-			row.Assignment, row.LocalPath = &assignment, a.workspace.Path(assignment)
+			row.Assignment, row.LocalPath = &assignment, workspace.CheckoutPath(assignment)
 			row.Repo = repos[p.Key]
 			row.WorkspaceOffline = offlineRoots[assignment.WorkspacePath]
 			if key.ProjectID < 0 && row.Repo.Key.ProjectID == 0 {
@@ -235,7 +262,7 @@ func (a *App) Snapshot() (Snapshot, error) {
 				keys = append(keys, p.Key)
 			}
 			slices.SortFunc(keys, func(x, y domain.Key) int {
-				return strings.Compare(a.workspace.Path(assignments[x]), a.workspace.Path(assignments[y]))
+				return strings.Compare(workspace.CheckoutPath(assignments[x]), workspace.CheckoutPath(assignments[y]))
 			})
 			for _, k := range keys {
 				add(p, k, len(keys) > 1)
@@ -259,7 +286,6 @@ func (a *App) Snapshot() (Snapshot, error) {
 	}
 	cache.rows, cache.links = s.Rows, copies
 	s.Visibility = copies.Resolve(visibility)
-	return s, nil
 }
 
 func (a *App) AllLocal(snapshot Snapshot) []domain.Key {

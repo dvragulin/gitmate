@@ -79,6 +79,10 @@ func PathConflicts(root string, paths map[domain.Key]string) map[domain.Key]doma
 }
 
 func (w *Workspace) Path(a domain.Assignment) string {
+	return CheckoutPath(a)
+}
+
+func CheckoutPath(a domain.Assignment) string {
 	return AssignmentPath(a.WorkspacePath, a)
 }
 

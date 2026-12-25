@@ -8,6 +8,7 @@ GitMate manages repositories across directories, GitLab and GitHub. Start with t
 | --- | --- |
 | Explore without connecting an account | [Install GitMate](getting-started/installation.md) → [Try the demo](getting-started/quickstart.md) |
 | Organize repositories already on disk | [Configure a root](getting-started/first-configuration.md) → [Scan it](guides/discover-local-repositories.md) |
+| List repositories in the shell or export checkout paths | [Query the saved catalog with the CLI](reference/cli.md#print-a-saved-catalog-view) |
 | Work with remote projects | [Connect GitLab](guides/connect-gitlab.md) or [GitHub](guides/connect-github.md) → [Clone projects](guides/clone-repositories.md) |
 | Understand a branch or failed job | [Read the indicators](reference/states-and-indicators.md) → [Troubleshoot](troubleshooting/README.md) |
 | Look up a control | [Keyboard](reference/keyboard-shortcuts.md) · [Commands](reference/commands.md) · [Filters](reference/search-filters.md) · [Glossary](glossary.md) |
